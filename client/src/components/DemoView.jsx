@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { LABEL_COLOR as BASE_COLOR, LABEL_PHRASE as PHRASE } from '../labels.js'
+import { LABELS, LABEL_NAME, LABEL_COLOR as BASE_COLOR, LABEL_PHRASE as PHRASE } from '../labels.js'
 
 const baseOf = (lbl) => (lbl || '').replace('ml_', '')
 
@@ -75,11 +75,11 @@ export default function DemoView({ onLogin }) {
     <div className="demo">
       {/* Hero */}
       <section className="demo-hero">
-        <h1 className="demo-title">🐇 BunnyCam</h1>
+        <h1 className="demo-title">🐇 Bunny Tracker</h1>
         <p className="demo-tagline">
           A machine-learning pet monitor that watches rabbits and recognizes what
-          they're doing (zoomies, grooming, rearing, feeding, resting) in real
-          time.
+          they're doing (hopping, zoomies, grooming, rearing, feeding, resting) in
+          real time.
         </p>
         <div className="demo-status">
           <span className={`status-dot ${isLive ? 'live' : ''}`} />
@@ -88,16 +88,18 @@ export default function DemoView({ onLogin }) {
       </section>
 
       <div className="demo-cols">
-        {/* Live prediction feed (text only — no video exposed) */}
+        {/* Live prediction feed (text only, no video exposed) */}
         <section className="demo-feed-card">
           <h2 className="demo-section-title">Live Behavior Feed</h2>
           <p className="demo-note">
-            Real-time output from the classifier. The live video stays private —
-            this feed proves the model is running without opening a window into anyone's home.
+            Real-time output from the classifier. The live video stays private.
+            This feed shows the model is running without opening a window into anyone's home.
           </p>
           <div className="demo-feed">
             {feed.length === 0 && (
-              <div className="demo-feed-empty">No predictions yet. The camera is offline.</div>
+              <div className="demo-feed-empty">
+                {isLive ? 'No predictions yet. The camera is live.' : 'No predictions yet. The camera is offline.'}
+              </div>
             )}
             {feed.map((ev, i) => {
               const base = baseOf(ev.label)
@@ -119,14 +121,14 @@ export default function DemoView({ onLogin }) {
         <section className="demo-about-card">
           <h2 className="demo-section-title">How It Works</h2>
           <ol className="demo-steps">
-            <li><b>Capture:</b> a camera watches the bunny pen; motion detection triggers recording.</li>
-            <li><b>Embed:</b> frames run through MobileNetV2 (transfer learning) producing 1280-dim features.</li>
-            <li><b>Classify:</b> a custom dense network (trained on 150+ hand-labeled clips) maps features to one of five behaviors.</li>
-            <li><b>Alert:</b> non-normal behaviors trigger an email with the clip attached, with smart cooldowns.</li>
+            <li><b>Capture:</b> a camera watches the bunny pen, and the agent records a clip when it detects motion.</li>
+            <li><b>Embed:</b> each frame runs through a MobileNetV4 backbone, which turns it into 1280 features.</li>
+            <li><b>Classify:</b> a GRU reads the features from successive frames and picks one of seven behaviors. It was trained on 150+ hand-labeled clips.</li>
+            <li><b>Alert:</b> when a non-resting behavior holds a high score for several frames during motion, the owner gets an email with the clip. A cooldown limits repeat alerts.</li>
           </ol>
           <div className="demo-chips">
-            {Object.entries(BASE_COLOR).map(([l, c]) => (
-              <span key={l} className="demo-chip" style={{ color: c, borderColor: c }}>{l}</span>
+            {LABELS.map(l => (
+              <span key={l} className="demo-chip" style={{ color: BASE_COLOR[l], borderColor: BASE_COLOR[l] }}>{LABEL_NAME[l]}</span>
             ))}
           </div>
         </section>

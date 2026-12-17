@@ -130,7 +130,7 @@ export default function App() {
       <header className="app-header">
         <div className="header-logo">
           <span className="logo-emoji">🐇</span>
-          <span className="logo-text">BunnyCam</span>
+          <span className="logo-text">Bunny Tracker</span>
         </div>
 
         <nav className="header-tabs">

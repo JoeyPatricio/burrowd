@@ -11,8 +11,8 @@ export default function AgentFeed({ onClipSaved }) {
   const [recording, setRecording] = useState(false)
   const [flash, setFlash]       = useState('')
   // Two fullscreen modes: native (desktop, Android) and a CSS overlay fallback
-  // for iOS Safari, which only allows native fullscreen on <video> elements —
-  // our MJPEG feed is an <img>, so el.requestFullscreen is unavailable there.
+  // for iOS Safari, which only allows native fullscreen on <video> elements.
+  // Our MJPEG feed is an <img>, so el.requestFullscreen is unavailable there.
   const [nativeFull, setNativeFull] = useState(false)
   const [cssFull, setCssFull]       = useState(false)
   const isFull = nativeFull || cssFull
@@ -26,7 +26,7 @@ export default function AgentFeed({ onClipSaved }) {
     if (el.requestFullscreen && document.fullscreenEnabled) {
       el.requestFullscreen().catch(() => setCssFull(true)) // fall back if it rejects
     } else {
-      setCssFull(true) // iOS / unsupported — use the CSS overlay
+      setCssFull(true) // iOS or unsupported, so use the CSS overlay
     }
   }
 
@@ -268,7 +268,7 @@ export default function AgentFeed({ onClipSaved }) {
         }
         .agent-feed.css-full .agent-stream { object-fit: contain; }
 
-        /* On phones the labels would crowd the frame — show icons only */
+        /* On phones the labels would crowd the frame, so show icons only */
         @media (max-width: 540px) {
           .agent-fs-text { display: none; }
           .agent-fs-btn,
