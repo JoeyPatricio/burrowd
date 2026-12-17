@@ -1,5 +1,7 @@
 # Bunny Tracker
 
+https://github.com/user-attachments/assets/f0d6d074-e6db-4d1e-a1d6-39934fd31630  
+
 Bunny Tracker is a self-hosted rabbit monitor. A Linux camera agent detects
 motion and saves clips. The owner can watch the live camera, label behaviors
 such as grooming, feeding, or rearing, and choose clips to share on the
