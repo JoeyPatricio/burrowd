@@ -74,7 +74,7 @@ function DefinitionPanel({ code }) {
   return (
     <div className="def-panel" style={{ borderColor: `${meta.color}55` }}>
       <div className="def-title" style={{ color: meta.color }}>
-        {meta.icon} {meta.name} <span className="def-key">{meta.key}</span>
+        {meta.name} <span className="def-key">{meta.key}</span>
       </div>
       <p className="def-text">{meta.definition}</p>
       {rows.map(([k, text]) => (
@@ -204,7 +204,6 @@ function ImportPanel({ onImportDone }) {
             onDrop={onDrop}
             onClick={() => inputRef.current?.click()}
           >
-            <span className="drop-icon">📂</span>
             <p className="drop-text">
               Drop video files here or click to browse
             </p>
@@ -230,8 +229,8 @@ function ImportPanel({ onImportDone }) {
                   className={`import-file-row status-${status}`}
                 >
                   <span className="import-file-icon">
-                    {status === "pending" && "⏳"}
-                    {status === "converting" && "⚙️"}
+                    {status === "pending" && "…"}
+                    {status === "converting" && "↻"}
                     {status === "ok" && "✓"}
                     {status === "error" && "✕"}
                   </span>
@@ -273,7 +272,7 @@ function ImportPanel({ onImportDone }) {
                 disabled={uploading || pendingCount === 0}
               >
                 {uploading
-                  ? "⚙️ Converting…"
+                  ? "Converting…"
                   : `↑ Import ${pendingCount} clip${pendingCount !== 1 ? "s" : ""}`}
               </button>
             </div>
@@ -340,7 +339,6 @@ function ImportPanel({ onImportDone }) {
           background: rgba(200, 169, 110, 0.04);
         }
 
-        .drop-icon { font-size: 28px; }
 
         .drop-text {
           font-size: 13px;
@@ -930,7 +928,6 @@ export default function LabelingStudio() {
   if (loading) {
     return (
       <div className="studio-loading">
-        <span>🐇</span>
         <p>Loading clips…</p>
         <style>{`.studio-loading { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; min-height:400px; color:var(--text-muted); font-size:14px; }`}</style>
       </div>
@@ -940,7 +937,6 @@ export default function LabelingStudio() {
   if (recordings.length === 0) {
     return (
       <div className="studio-empty">
-        <span>🎥</span>
         <p>No recordings to label yet.</p>
         <p className="sub">
           Record clips from the Camera tab, or import footage below.
@@ -1026,7 +1022,7 @@ export default function LabelingStudio() {
               }
             >
               <span className="class-name" style={{ color: LABEL_META[id].color }}>
-                {LABEL_META[id].icon} {LABEL_META[id].short}
+                {LABEL_META[id].short}
               </span>
               <span className="class-track">
                 <span
@@ -1039,7 +1035,7 @@ export default function LabelingStudio() {
               </span>
               <span className="class-count">
                 {counts[id]}
-                {thin && " ⚠"}
+                {thin && " !"}
               </span>
             </div>
           );
@@ -1140,7 +1136,6 @@ export default function LabelingStudio() {
                     borderColor: `${LABEL_META[currentLabel]?.color}66`,
                   }}
                 >
-                  {LABEL_META[currentLabel]?.icon}{" "}
                   {LABEL_META[currentLabel]?.name.toUpperCase()}
                 </div>
               )}
@@ -1175,7 +1170,7 @@ export default function LabelingStudio() {
                 ◂ Frame
               </button>
               <button className="pb-btn" onClick={togglePlay} title="Play / pause (space)">
-                ⏯
+                Play / Pause
               </button>
               <button className="pb-btn" onClick={() => stepFrame(1)} title="Forward one frame (.)">
                 Frame ▸
@@ -1198,7 +1193,7 @@ export default function LabelingStudio() {
             {/* Agent suggestion — a prediction awaiting review, not a saved label */}
             {currentSuggestion && (
               <div className="suggestion-hint">
-                🤖 Agent suggests <strong>{currentSuggestion}</strong>. Label to
+                Agent suggests <strong>{currentSuggestion}</strong>. Label to
                 confirm or correct.
               </div>
             )}
@@ -1248,7 +1243,6 @@ export default function LabelingStudio() {
                     title={LABEL_META[id].definition}
                     disabled={saving}
                   >
-                    <span className="label-btn-icon">{LABEL_META[id].icon}</span>
                     <span className="label-btn-text">
                       {LABEL_META[id].name}
                       <span className="label-btn-def">{LABEL_META[id].definition}</span>
@@ -1281,7 +1275,7 @@ export default function LabelingStudio() {
                   onClick={() => deleteClip()}
                   title="Permanently delete this clip"
                 >
-                  🗑 Delete clip
+                  Delete clip
                 </button>
               )}
             </div>
@@ -1330,7 +1324,7 @@ export default function LabelingStudio() {
                       }}
                       title={LABEL_META[lbl]?.name}
                     >
-                      {LABEL_META[lbl]?.icon}
+                      {LABEL_META[lbl]?.short}
                     </span>
                   )}
                   {unsure && <span className="strip-uncertain" title="Flagged uncertain">?</span>}
@@ -1368,7 +1362,7 @@ export default function LabelingStudio() {
                         className="strip-menu-item strip-menu-delete"
                         onClick={() => deleteClip(r.filename)}
                       >
-                        🗑 Delete
+                        Delete
                       </button>
                     </div>
                   )}
@@ -1820,7 +1814,6 @@ export default function LabelingStudio() {
         .label-btn { background: rgba(255, 255, 255, 0.03); }
         .label-btn:hover:not(:disabled) { filter: brightness(1.25); }
 
-        .label-btn-icon { font-size: 20px; }
         .label-btn-text { flex: 1; text-align: left; }
 
         .label-btn-key {

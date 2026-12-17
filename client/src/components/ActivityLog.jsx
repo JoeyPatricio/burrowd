@@ -55,7 +55,6 @@ export default function ActivityLog() {
       <div className="log-body">
         {events.length === 0 ? (
           <div className="log-empty">
-            <span className="empty-icon">🌿</span>
             <span>No motion detected yet</span>
           </div>
         ) : (
@@ -127,7 +126,6 @@ export default function ActivityLog() {
           padding: 32px;
         }
 
-        .empty-icon { font-size: 24px; }
 
         .log-entry {
           display: flex;

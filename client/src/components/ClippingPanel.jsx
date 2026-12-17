@@ -151,7 +151,7 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
   return (
     <div className={`clip-panel ${clippingOn ? 'clip-active' : ''}`}>
       <button className="clip-head" onClick={() => setOpen(o => !o)}>
-        <span className="clip-title">✂ Clipping Mode</span>
+        <span className="clip-title">Clipping Mode</span>
         <span className={`clip-state ${clippingOn ? 'on' : ''}`}>
           {clippingOn ? (dryRun ? 'DRY RUN' : 'HARVESTING') : 'off'}
         </span>
@@ -163,7 +163,7 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
 
       {stopped && (
         <div className="clip-banner">
-          <span>⛔ Stopped automatically — {stopped}</span>
+          <span>Stopped automatically: {stopped}</span>
           <button className="clip-rearm" onClick={onToggle}>Resume</button>
         </div>
       )}

@@ -129,7 +129,6 @@ export default function App() {
       {/* Header */}
       <header className="app-header">
         <div className="header-logo">
-          <span className="logo-emoji">🐇</span>
           <span className="logo-text">Bunny Tracker</span>
         </div>
 
@@ -176,7 +175,7 @@ export default function App() {
               onClick={toggleEmail}
               title={emailOn ? 'Turn email alerts off' : 'Turn email alerts on'}
             >
-              {emailOn ? '✉ Email ON' : '✉ Email OFF'}
+              {emailOn ? 'Email ON' : 'Email OFF'}
             </button>
           )}
           {clippingOn !== null && (
@@ -187,7 +186,7 @@ export default function App() {
                 ? 'Stop harvesting clips (restores normal monitoring)'
                 : 'Harvest unlabeled clips on motion — pauses predictions and alerts'}
             >
-              {clippingOn ? '✂ Clipping ON' : '✂ Clipping OFF'}
+              {clippingOn ? 'Clipping ON' : 'Clipping OFF'}
             </button>
           )}
           {agentLive ? (
@@ -318,7 +317,6 @@ export default function App() {
         .monitor-off { color: var(--text-muted); border-color: var(--border); }
         .monitor-off:hover { color: var(--text-secondary); }
 
-        .logo-emoji { font-size: 22px; }
 
         .logo-text {
           font-family: var(--font-display);
@@ -386,7 +384,6 @@ export default function App() {
           }
 
           .header-logo { justify-content: center; }
-          .logo-emoji  { font-size: 20px; }
           .logo-text   { font-size: 20px; }
 
           .header-tabs {

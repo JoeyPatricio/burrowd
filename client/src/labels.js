@@ -40,14 +40,14 @@ export const RESTING_LABELS = ['resting_lying', 'resting_sitting']
 // taken by filmstrip navigation, and eight letter mnemonics for these names
 // would collide before they were memorable.
 export const LABEL_META = {
-  feeding:          { name: 'Feeding',          short: 'Feeding',  icon: '🥬', color: '#7dffd4', key: '1' },
-  grooming:         { name: 'Grooming',         short: 'Grooming', icon: '🐾', color: '#dc82ff', key: '2' },
-  locomotion:       { name: 'Locomotion',       short: 'Hopping',  icon: '🚶', color: '#88aaff', key: '3' },
-  locomotion_rapid: { name: 'Rapid locomotion', short: 'Zoomies',  icon: '⚡', color: '#7dff7d', key: '4' },
-  rearing:          { name: 'Rearing',          short: 'Rearing',  icon: '🦘', color: '#ff9f3c', key: '5' },
-  resting_lying:    { name: 'Resting (lying)',  short: 'Lying',    icon: '😴', color: '#6f86d6', key: '6' },
-  resting_sitting:  { name: 'Resting (sitting)',short: 'Sitting',  icon: '🪑', color: '#a0b4ff', key: '7' },
-  out_of_view:      { name: 'Out of view',      short: 'No bunny', icon: '👻', color: '#7a8290', key: '0' },
+  feeding:          { name: 'Feeding',          short: 'Feeding',  color: '#7dffd4', key: '1' },
+  grooming:         { name: 'Grooming',         short: 'Grooming', color: '#dc82ff', key: '2' },
+  locomotion:       { name: 'Locomotion',       short: 'Hopping',  color: '#88aaff', key: '3' },
+  locomotion_rapid: { name: 'Rapid locomotion', short: 'Zoomies',  color: '#7dff7d', key: '4' },
+  rearing:          { name: 'Rearing',          short: 'Rearing',  color: '#ff9f3c', key: '5' },
+  resting_lying:    { name: 'Resting (lying)',  short: 'Lying',    color: '#6f86d6', key: '6' },
+  resting_sitting:  { name: 'Resting (sitting)',short: 'Sitting',  color: '#a0b4ff', key: '7' },
+  out_of_view:      { name: 'Out of view',      short: 'No bunny', color: '#7a8290', key: '0' },
 }
 
 // The docs/ethogram.md version these codes implement. Mirrors

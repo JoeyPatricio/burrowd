@@ -106,14 +106,12 @@ export default function RecordingGallery({ refreshTrigger }) {
 
       {!loading && recordings.length === 0 && (
         <div className="recordings-empty">
-          <span>🎥</span>
           <span>No recordings yet. Enable auto record or hit record.</span>
         </div>
       )}
 
       {!loading && recordings.length > 0 && filtered.length === 0 && (
         <div className="recordings-empty">
-          <span>🔍</span>
           <span>No {filter} clips yet.</span>
         </div>
       )}

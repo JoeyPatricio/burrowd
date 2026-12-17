@@ -50,10 +50,10 @@ export default function AgentFeed({ onClipSaved }) {
     try {
       const res = await fetch('/api/recordings/grab', { method: 'POST' })
       const d   = await res.json()
-      setFlash(res.ok ? '✓ Saved clip' : `⚠ ${d.error || 'Failed'}`)
+      setFlash(res.ok ? '✓ Saved clip' : `✕ ${d.error || 'Failed'}`)
       if (res.ok) onClipSaved?.() // tell the gallery to refetch, or the clip won't appear until reload
     } catch {
-      setFlash('⚠ Failed')
+      setFlash('✕ Failed')
     } finally {
       setRecording(false)
       setTimeout(() => setFlash(''), 2500)

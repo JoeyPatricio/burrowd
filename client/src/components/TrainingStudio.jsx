@@ -21,7 +21,7 @@ export default function TrainingStudio() {
   return (
     <div className="training-studio">
       <div className="ts-header">
-        <span className="ts-title">🧠 Model</span>
+        <span className="ts-title">Model</span>
         <span className="ts-subtitle">Training is a CLI script now, not a browser tab</span>
       </div>
 

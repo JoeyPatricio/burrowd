@@ -66,8 +66,8 @@ export default function HighlightsManager() {
           </p>
         </div>
         <div className="hl-stats">
-          <span className="hl-stat hl-stat-shown">👁 {shownCount} public</span>
-          <span className="hl-stat hl-stat-hidden">🚫 {hiddenCount} hidden</span>
+          <span className="hl-stat hl-stat-shown">{shownCount} public</span>
+          <span className="hl-stat hl-stat-hidden">{hiddenCount} hidden</span>
         </div>
       </div>
 
@@ -75,7 +75,6 @@ export default function HighlightsManager() {
 
       {!loading && items.length === 0 && (
         <div className="hl-empty">
-          <span style={{ fontSize: 36 }}>🎬</span>
           <p>No highlight clips yet.</p>
           <p className="hl-empty-sub">
             Label some clips as anything other than resting in Label Studio
@@ -104,7 +103,7 @@ export default function HighlightsManager() {
                     onClick={() => toggle(item)}
                     disabled={busy === item.filename}
                   >
-                    {item.hidden ? '👁 Show' : '🚫 Hide'}
+                    {item.hidden ? 'Show' : 'Hide'}
                   </button>
                 </div>
               </div>
