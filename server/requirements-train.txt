@@ -48,7 +48,7 @@ onnxruntime==1.29.0
 onnxscript==0.7.2 ; python_full_version < '3.13'
 opencv-python-headless==5.0.0.93 ; python_full_version < '3.13'
 packaging==26.3
-pillow==13.0.0 ; python_full_version < '3.13'
+pillow==13.0.0
 protobuf==7.36.2
 pydantic==2.14.1
 pydantic-core==2.50.1

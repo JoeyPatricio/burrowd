@@ -11,6 +11,7 @@ import ClippingPanel from './components/ClippingPanel.jsx'
 export default function App() {
   const [authed, setAuthed]       = useState(null) // null = checking | false | true
   const [agentLive, setAgentLive] = useState(false)
+  const [detector, setDetector] = useState(false)
   const [monitorOn, setMonitorOn] = useState(null) // null until fetched
   const [emailOn, setEmailOn]     = useState(null)
   const [clippingOn, setClippingOn] = useState(null)
@@ -25,7 +26,10 @@ export default function App() {
     const poll = () =>
       fetch('/api/stream/status')
         .then(r => r.json())
-        .then(d => setAgentLive(!!d.live))
+        .then(d => {
+          setAgentLive(!!d.live)
+          setDetector(!!d.detector)
+        })
         .catch(() => setAgentLive(false))
     poll()
     const id = setInterval(poll, 5000)
@@ -208,7 +212,7 @@ export default function App() {
       <main className="app-main" style={{ display: tab === 'camera' ? 'grid' : 'none' }}>
         {/* Left col: agent video feed */}
         <section className="col-main">
-          <AgentFeed onClipSaved={() => setGalleryTick(n => n + 1)} />
+          <AgentFeed detector={detector} onClipSaved={() => setGalleryTick(n => n + 1)} />
           <ClippingPanel
             clippingOn={clippingOn}
             onToggle={toggleClipping}

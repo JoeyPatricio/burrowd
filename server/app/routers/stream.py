@@ -1,12 +1,16 @@
 """Port of server/routes/stream.js."""
 import asyncio
+import logging
 import time
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from onnxruntime.capi import onnxruntime_pybind11_state as ort_errors
 
 from app.auth import is_authed
+from app.config import MODELS_ONNX_DIR
 from app.rate_limit import public_limiter
+from inference.detector import RabbitDetector
 
 router = APIRouter()
 
@@ -14,6 +18,41 @@ router = APIRouter()
 # route's in-process globals — reset on restart, single-process only).
 latest_frame: bytes | None = None
 latest_at: float = 0
+DETECTOR_PATH = MODELS_ONNX_DIR / "rabbit.onnx"
+detector: RabbitDetector | None = None
+detector_failed = False
+preview_lock = asyncio.Lock()
+preview_at = 0.0
+preview_frame = b""
+
+
+async def get_detector() -> RabbitDetector | None:
+    global detector, detector_failed
+    async with preview_lock:
+        if detector is None and not detector_failed:
+            try:
+                detector = await asyncio.to_thread(RabbitDetector, DETECTOR_PATH)
+            except (ValueError, OSError, ort_errors.Fail, ort_errors.InvalidGraph,
+                    ort_errors.InvalidProtobuf, ort_errors.NoSuchFile, ort_errors.RuntimeException,
+                    ort_errors.NotImplemented, ort_errors.InvalidArgument):
+                logging.exception("Rabbit preview disabled until server restart")
+                detector_failed = True
+        return detector
+
+
+async def annotated_preview(model: RabbitDetector) -> tuple[float, bytes]:
+    """Share one annotated frame across simultaneous private viewers."""
+    global preview_at, preview_frame
+    async with preview_lock:
+        if latest_at - preview_at >= 0.2:
+            at, frame = latest_at, latest_frame
+            try:
+                preview_frame = await asyncio.to_thread(model.annotate, frame)
+            except OSError as err:
+                logging.warning("Skipping unreadable preview frame: %s", err)
+                return preview_at, preview_frame
+            preview_at = at
+        return preview_at, preview_frame
 
 # Restores the limits the Node route had as express.raw({ type: 'image/jpeg',
 # limit: '2mb' }). Whatever lands here is held in process memory until the next
@@ -47,15 +86,19 @@ async def push_frame(request: Request):
 @public_limiter.limit("120/minute")
 async def stream_status(request: Request):
     """Public: is the agent streaming right now? Rate-limited (120/min)."""
-    return {"live": bool(latest_frame) and (time.time() - latest_at) < 10}
+    return {"live": bool(latest_frame) and (time.time() - latest_at) < 10,
+            "detector": is_authed(request) and not detector_failed and DETECTOR_PATH.is_file()}
 
 
 @router.get("/live")
-async def stream_live(request: Request):
+async def stream_live(request: Request, boxes: bool = False):
     """PRIVATE: requires admin login. MJPEG multipart stream, ~12fps to match
     the agent's stream output cadence."""
     if not is_authed(request):
         return JSONResponse(status_code=401, content={"error": "Login required. The live stream is private."})
+    model = await get_detector() if boxes and DETECTOR_PATH.is_file() else None
+    if boxes and model is None:
+        return JSONResponse(status_code=503, content={"error": "Rabbit detector unavailable"})
 
     async def frame_generator():
         last_sent = 0.0
@@ -66,12 +109,15 @@ async def stream_live(request: Request):
                     break
                 if not latest_frame or latest_at == last_sent:
                     continue
-                last_sent = latest_at
+                at, frame = await annotated_preview(model) if model else (latest_at, latest_frame)
+                if at == last_sent:
+                    continue
+                last_sent = at
                 yield (
                     b"--bunnyframe\r\n"
                     b"Content-Type: image/jpeg\r\n"
-                    b"Content-Length: " + str(len(latest_frame)).encode() + b"\r\n\r\n"
-                    + latest_frame + b"\r\n"
+                    b"Content-Length: " + str(len(frame)).encode() + b"\r\n\r\n"
+                    + frame + b"\r\n"
                 )
         except asyncio.CancelledError:
             pass

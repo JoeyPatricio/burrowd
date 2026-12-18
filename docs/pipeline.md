@@ -137,3 +137,15 @@ you deployed.
 3. Re-run from step 1.
 
 The agent runs motion-only until a new head is promoted.
+
+## Optional rabbit boxes
+
+The private camera view uses a separate single-class YOLO11n detector.
+Place the export at `server/models/rabbit.onnx` and restart FastAPI. Use a
+fixed square RGB input and raw output shaped `[1, 5, anchors]` without embedded
+non-maximum suppression. The weights stay local to the camera installation.
+
+Select **Show boxes** in the owner camera view. The server draws boxes on
+the matching JPEG at up to five frames per second while someone watches.
+The original stream, saved clips and behavior alerts are independent of this
+preview. Remove the detector and restart FastAPI to disable the option.

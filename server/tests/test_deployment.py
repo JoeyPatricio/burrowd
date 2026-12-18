@@ -10,10 +10,14 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.routers import model
 from inference.deployment import read_promoted
+from inference.detector import RabbitDetector
 from scripts import bench_pi
 from shared.labels import LABELS
 from tests.checks import check, finish
@@ -135,7 +139,25 @@ def exercise_benchmark(root):
           and not any(name.startswith("training.") for name in sys.modules))
 
 
+def exercise_detector():
+    jpeg = io.BytesIO()
+    Image.new("RGB", (640, 360)).save(jpeg, "JPEG")
+    with patch("inference.detector.ort.InferenceSession") as session:
+        model_session = session.return_value
+        model_session.get_inputs.return_value[0].shape = [1, 3, 320, 320]
+        model_session.get_outputs.return_value[0].shape = [1, 5, 2]
+        detector = RabbitDetector(Path("rabbit.onnx"))
+        model_session.run.return_value = [np.zeros((1, 5, 2))]
+        check("empty detections preserve JPEG bytes", detector.annotate(jpeg.getvalue()) == jpeg.getvalue())
+        model_session.run.return_value = [np.array([[[100, 105], [120, 120], [40, 40],
+                                                     [40, 40], [0.9, 0.6]]], dtype=np.float32)]
+        result = Image.open(io.BytesIO(detector.annotate(jpeg.getvalue())))
+        check("undo letterboxing and suppress duplicate boxes",
+              result.getpixel((160, 100))[1] > 150 and result.getpixel((170, 100))[1] < 70)
+
+
 if __name__ == "__main__":
+    exercise_detector()
     with tempfile.TemporaryDirectory(prefix="bunny-deployment-") as directory:
         exercise(Path(directory))
         exercise_model_bundle(Path(directory))

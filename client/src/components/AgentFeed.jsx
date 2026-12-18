@@ -6,7 +6,8 @@ import { LABEL_COLOR as BASE_COLOR, LABEL_PHRASE as PHRASE } from '../labels.js'
  * Live MJPEG view from the headless camera agent, with the agent's latest
  * prediction overlaid. Replaces the browser-webcam view when the agent runs.
  */
-export default function AgentFeed({ onClipSaved }) {
+export default function AgentFeed({ detector, onClipSaved }) {
+  const [boxes, setBoxes] = useState(false)
   const [latest, setLatest]     = useState(null) // { label, confidence, time }
   const [recording, setRecording] = useState(false)
   const [flash, setFlash]       = useState('')
@@ -79,11 +80,22 @@ export default function AgentFeed({ onClipSaved }) {
 
   return (
     <div className={`agent-feed${cssFull ? ' css-full' : ''}`} ref={containerRef}>
-      <img className="agent-stream" src="/api/stream/live" alt="Live bunny cam (agent)" />
+      <img className="agent-stream" src={boxes && detector ? '/api/stream/live?boxes=true' : '/api/stream/live'}
+        alt="Live bunny cam (agent)" onError={() => {
+          if (boxes) {
+            setBoxes(false)
+            setFlash('Rabbit detection unavailable')
+            setTimeout(() => setFlash(''), 2500)
+          }
+        }} />
 
       <div className="agent-badge">
         <span className="agent-dot" />
-        AGENT LIVE
+        {detector ? (
+          <button type="button" aria-pressed={boxes} onClick={() => setBoxes(!boxes)}>
+            {boxes ? 'Hide boxes' : 'Show boxes'}
+          </button>
+        ) : 'AGENT LIVE'}
       </div>
 
       <button className="agent-record-btn" onClick={recordNow} disabled={recording} title="Save the last ~12s as a clip">
@@ -151,6 +163,14 @@ export default function AgentFeed({ onClipSaved }) {
           gap: 5px;
         }
 
+        .agent-badge button {
+          background: none;
+          border: 0;
+          color: white;
+          cursor: pointer;
+          font: inherit;
+          padding: 5px;
+        }
         .agent-dot {
           width: 6px; height: 6px; border-radius: 50%;
           background: #7dff7d;

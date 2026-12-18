@@ -56,3 +56,6 @@ logs/
 
 # Admin session tokens (bearer-equivalent secrets), written by app/auth.py
 data/sessions.json*
+
+# Camera-specific detector weights
+server/models/rabbit.onnx
