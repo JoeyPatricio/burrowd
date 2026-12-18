@@ -110,8 +110,15 @@ std::vector<SegmentInfo> segments_by_mtime(const std::filesystem::path& dir) {
         segs.push_back({e.path().filename().string(),
                         static_cast<double>(st.st_mtim.tv_sec) + st.st_mtim.tv_nsec / 1e9});
     }
-    std::stable_sort(segs.begin(), segs.end(),
-                     [](const auto& a, const auto& b) { return a.mtime < b.mtime; });
+    // On tmpfs a closed segment and its successor can share an mtime to the
+    // nanosecond, and readdir lists newest first. Break ties by segment number
+    // (shorter name first, so seg-99999 < seg-100000) or the empty successor
+    // sorts as the latest finished segment and uploads as a blank clip.
+    std::sort(segs.begin(), segs.end(), [](const auto& a, const auto& b) {
+        if (a.mtime != b.mtime) return a.mtime < b.mtime;
+        if (a.name.size() != b.name.size()) return a.name.size() < b.name.size();
+        return a.name < b.name;
+    });
     return segs;
 }
 

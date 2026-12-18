@@ -266,6 +266,15 @@ TEST_CASE("latest finished segment requires two files and skips stale footage", 
     c.upload_motion_clip(5, 1000);
     CHECK(f.uploaded() == std::vector<std::string>{"a.webm"});
 }
+TEST_CASE("segment opened in the same tick its predecessor closed counts as newest", "[server]") {
+    Fixture f;
+    ServerClient client(f.stub.url, "token");
+    Clips c(f.options(), client);
+    f.file("seg-99999.webm", 999);
+    f.file("seg-100000.webm", 999);
+    c.upload_motion_clip(5, 1000);
+    CHECK(f.uploaded() == std::vector<std::string>{"seg-99999.webm"});
+}
 TEST_CASE("motion source alert endpoints and budget episodes", "[server]") {
     Fixture f;
     ServerClient client(f.stub.url, "token");
