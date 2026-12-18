@@ -928,11 +928,14 @@ export default function LabelingStudio() {
       )
         return;
       setOpenMenu(null);
+      let recordingRemoved = false;
       try {
-        await fetch(`/api/recordings/${target}`, { method: "DELETE" });
-        await fetch(`/api/labels/${target}`, { method: "DELETE" }).catch(
-          () => {},
-        );
+        const clip = await fetch(`/api/recordings/${target}`, { method: "DELETE" });
+        if (!clip.ok && clip.status !== 404) throw new Error(`HTTP ${clip.status}`);
+        recordingRemoved = true;
+        const label = await fetch(`/api/labels/${target}`, { method: "DELETE" });
+        if (!label.ok) throw new Error(`HTTP ${label.status}`);
+        setNotice("");
         setLabels((prev) => {
           const next = { ...prev };
           delete next[target];
@@ -947,6 +950,9 @@ export default function LabelingStudio() {
         setIndex((prev) => Math.max(0, prev > 0 ? prev - 1 : 0));
       } catch (err) {
         console.error("Delete failed:", err);
+        setNotice(recordingRemoved
+          ? "Clip removed. Retry Delete clip to finish clearing its label."
+          : "Could not confirm clip deletion. Its label was kept.");
       }
     },
     [current],

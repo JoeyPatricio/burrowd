@@ -128,7 +128,15 @@ def test_uncertain_flag(client: TestClient) -> None:
 
 def test_guard_wipe() -> None:
     """The sidecars refuse to be emptied in one write, like labels.json."""
-    with sandbox():
+    with sandbox() as tmp:
+        (tmp / "labels.json").write_text(" ")
+        backup = tmp / "labels.json.bak"
+        backup.write_text(json.dumps({CLIPS[0]: "rearing"}))
+        try:
+            asyncio.run(label_store.update_labels(lambda labels: {**labels, CLIPS[1]: "grooming"}))
+            check("blank labels block writes", False)
+        except ValueError:
+            check("blank labels preserve backup", read(tmp, backup.name) == {CLIPS[0]: "rearing"})
         for name, store in (("meta", label_store._meta_store), ("reliability", label_store._reliability_store)):
             check(f"{name} store has guard_wipe", store.guard_wipe is True)
             asyncio.run(store.update(lambda _m: {fn: {"x": 1} for fn in CLIPS[:6]}))
@@ -244,6 +252,11 @@ def test_review_batch(client: TestClient) -> None:
         check("both clips labeled with provenance", res.json()["metaSaved"] and all(
             read(tmp, "labels.meta.json")[name]["coder"] == "joe" for name in (near, far)))
         check("only the unselected clip remains", client.get("/api/labels/review").json()["clips"] == [other])
+
+    with sandbox() as tmp, logged_in(), patch.object(labels_router.holdout, "HOLDOUT_CUTOFF", None):
+        (tmp / "autolabels.json").write_text(json.dumps(dict.fromkeys(CLIPS[:6], "rearing")))
+        res = client.post("/api/labels/batch", json={**batch, "filenames": CLIPS[:6]})
+        check("batch resolves all six suggestions", res.status_code == 200 and read(tmp, "autolabels.json") == {})
 
 
 def test_auth_required(client: TestClient) -> None:
