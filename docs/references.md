@@ -1,18 +1,12 @@
 # References
 
-Back to the [project overview](../README.md).
-
-Sources for the [ethogram](ethogram.md) definitions, comparable prior work,
-and the tools and models the project uses.
-
-## Ethogram and behavioural definitions
+## Ethogram
 
 - NC3Rs / IAT / RSPCA. **Laboratory rabbit ethogram**, from *Refining rabbit
   care: A resource for those working with rabbits in research*, UFAW/RSPCA
   Rabbit Behaviour and Welfare Group (2008).
   https://nc3rs.org.uk/sites/default/files/2022-01/Laboratory%20rabbit%20ethogram.pdf
-  Primary source for the state and event definitions. It compiles the three
-  papers below.
+  Primary source for the definitions. It compiles the three papers below.
 - Morton DB et al. (2003). Refinements in rabbit husbandry: Second report of
   the BVAAWF/FRAME/RSPCA/UFAW joint working group on refinement.
   *Laboratory Animals* 27: 301-329 (Appendix 1, pp. 325-7).
@@ -23,32 +17,20 @@ and the tools and models the project uses.
   rabbits in laboratory cages. *Applied Animal Behaviour Science* 45(3-4):
   277-292. doi:10.1016/0168-1591(95)00627-5
 
-## Prior work on automated rabbit behaviour classification
+## Prior work
 
 - Adedeji OJ, Abayomi-Alli A, Arogundade O'T, Abayomi-Alli O, Omoyiola BO
-  (2023). **Deep Transfer Learning for Classification of Rabbit Behaviour
-  Using Publicly Available Datasets.** *First International Conference on the
-  Advancements of Artificial Intelligence in African Context (AAIAC)*, IEEE.
+  (2023). Deep Transfer Learning for Classification of Rabbit Behaviour Using
+  Publicly Available Datasets. *AAIAC*, IEEE.
   doi:10.1109/AAIAC60008.2023.10465471
-
-  The closest published work. YOLOv8 + ByteTrack for detection and tracking,
-  and a fine-tuned ViT-B/16 classifying seven vernacular classes at 86%
-  accuracy on about 1100 still images. It classifies single frames rather than
-  video, has no test set or grouping by source video, and gives no operational
-  definitions or reliability measures. Its `periscoping` class is this
-  project's `rearing`.
-
-## Computational ethology tools
-
+  Closest published work. Classifies single still images, with no grouped test
+  set or operational definitions.
 - Friard O, Gamba M (2016). BORIS: a free, versatile open-source event-logging
   software for video/audio coding and live observations. *Methods in Ecology
-  and Evolution* 7(11): 1325-1330. https://www.boris.unito.it/
-  The standard tool for interval-coded ethogram annotation.
+  and Evolution* 7(11): 1325-1330.
 - Bohnslav JP et al. (2021). DeepEthogram, a machine learning pipeline for
   supervised behavior classification from raw pixels. *eLife* 10:e63377.
   doi:10.7554/eLife.63377
-  Closest prior art methodologically: supervised behaviour classification
-  directly from video, which is what the classifier here does.
 - Mathis A et al. (2018). DeepLabCut: markerless pose estimation of
   user-defined body parts with deep learning. *Nature Neuroscience* 21:
   1281-1289.
@@ -61,15 +43,11 @@ and the tools and models the project uses.
   identification and fast prediction of behaviors. *Nature Communications*
   12: 5188. doi:10.1038/s41467-021-25420-x
 
-## Models and runtime used here
+## Models and runtime
 
 - Qin D et al. (2024). MobileNetV4: Universal Models for the Mobile Ecosystem.
-  *European Conference on Computer Vision (ECCV)*. The deployed backbone is
-  `mobilenetv4_conv_small`.
-- Wightman R (2019). **PyTorch Image Models** (`timm`).
+  *ECCV*. The deployed backbone is `mobilenetv4_conv_small`.
+- Wightman R (2019). PyTorch Image Models (`timm`).
   https://github.com/huggingface/pytorch-image-models
-  Source of the frozen backbone and its pretrained weights.
-- **ONNX Runtime.** https://onnxruntime.ai/ Inference for the exported
-  backbone and temporal head, including the int8 quantized backbone.
-- **FFmpeg.** https://ffmpeg.org/ Video capture and segmenting in the agent,
-  and frame decode in the server through `imageio-ffmpeg`.
+- ONNX Runtime. https://onnxruntime.ai/
+- FFmpeg. https://ffmpeg.org/

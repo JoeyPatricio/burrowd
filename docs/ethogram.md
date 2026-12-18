@@ -1,46 +1,20 @@
 # Bunny Tracker ethogram (v2)
 
-Back to the [project overview](../README.md).
+The coding manual for labeling clips. The seven states plus `out_of_view` are
+declared in `server/shared/labels.py` and `client/src/labels.js`. If a
+definition changes, bump `ETHOGRAM_VERSION` in both, update the text in
+`labels.js`, and recode everything.
 
-This is the coding manual for labeling clips. The seven states plus
-`out_of_view` are declared in `server/shared/labels.py` and
-`client/src/labels.js`.
+Definitions and quotes come from the NC3Rs / IAT / RSPCA laboratory rabbit
+ethogram (citations in [references](references.md)). **[deviation]** marks a
+category this project collapses or drops.
 
-Freeze this document before labeling starts. If a definition changes after
-that, bump `ETHOGRAM_VERSION` in both label files, update the definition text
-in `client/src/labels.js`, and recode everything.
+Rules:
 
-Only states are coded. Yawns fold into `resting_sitting` and binkies into
-`locomotion_rapid`, so their counts can't be reported. Labels are a flat
-`{filename: state}` map. Adding events later only needs a second pass over the
-clips, not a recode of the states. See [Events](#events-not-implemented).
-
-## Sources
-
-Definitions come from the NC3Rs / IAT / RSPCA laboratory rabbit ethogram,
-which compiles:
-
-- Morton DB et al. (2003). Refinements in rabbit husbandry. *Laboratory
-  Animals* 27: 301-329, Appendix 1.
-- Held SDE, Turner RJ, Wootton RJ (2001). The behavioural repertoire of
-  non-breeding group-housed female laboratory rabbits. *Animal Welfare* 10(4):
-  437-443.
-- Gunn D, Morton DB (1995). Inventory of the behaviour of New Zealand White
-  rabbits in laboratory cages. *Applied Animal Behaviour Science* 45(3-4):
-  277-92.
-
-Quotes below are from the NC3Rs compilation. Places where a category is
-collapsed or dropped are marked **[deviation]**.
-
-## Design rules
-
-1. **The camera limits granularity.** At the model's 224x224 input, eye
-   aperture and ear position aren't reliably visible. Categories that depend
-   on them are merged, and each merge is listed below.
-2. **`out_of_view` is a coding category, not a behaviour.** It is excluded
-   from training but counted, because the share of unusable footage is a real
-   result.
-3. **States are mutually exclusive.** Exactly one applies at any instant.
+1. Only states are coded, and exactly one applies at any instant. Yawns fold
+   into `resting_sitting` and binkies into `locomotion_rapid`.
+2. Categories that depend on eye aperture or ear position are merged, because
+   they aren't visible at the model's 224x224 input.
 
 ## States
 
@@ -157,104 +131,59 @@ interval. Not a behaviour. Excluded from training but counted and reported, beca
 the proportion of unusable footage is a real property of the deployment and
 belongs in the results.
 
-## Events (not implemented)
-
-Nothing here is in the code. Events would be brief (under about 2 s), counted
-rather than timed, and coded alongside whatever state is happening. They'd be
-scored as detection (precision/recall at a time tolerance) instead of
-classification.
-
-- `yawn`: wide mouth opening with the head raised, 1 to 2 s, usually while
-  sitting or lying. Not in the NC3Rs compilation. Check Gunn & Morton (1995)
-  before using it, or mark it as locally defined.
-- `binky`: NC3Rs "frisky hop". One count per airborne twist or kick-out.
-- `thumping`: only worth adding if capture records audio, which it doesn't.
-- `head_flick`, `scratching`: only if they turn out to be common.
-
 ## Annotation protocol
 
-**Unit of coding.** Clips are 8 s (clipping mode) or 12 s (alert mode). Code
-the predominant state, meaning the one that covers the most of the clip, and
-only if it covers at least 50%. If nothing reaches 50%, leave the clip
-unlabeled and flag it uncertain. There is no `mixed` code.
-
-**Focal animal.** If more than one rabbit is in frame, code the one nearest
-the centre at clip onset. If the rabbits can't be told apart, code at group
-level and say so.
-
-**Uncertainty.** The studio stores an `uncertain` flag in
-`data/labels.meta.json`. Uncertain labels stay in training. The reliability
-report also computes agreement without them. If no state fits, leave the clip
-unlabeled. Don't guess.
+- **Unit:** clips are 8 s (Clipping Mode) or 12 s (motion clips). Code the
+  state that covers most of the clip, only if it covers at least 50%.
+  Otherwise leave it unlabeled and flag it uncertain. There is no `mixed`.
+- **Focal animal:** with more than one rabbit, code the one nearest the centre
+  at clip onset.
+- **Uncertainty:** the `uncertain` flag goes in `data/labels.meta.json`. If no
+  state fits, leave the clip unlabeled.
 
 ## Reliability protocol
 
-This measures how consistently one coder labels clips (intra-observer), not
-agreement between two people.
+Measures one coder's consistency (intra-observer).
 
-1. Freeze this document.
-2. Finish the first pass over the CV pool.
-3. The studio draws a fixed 25% uniform sample (seed 0, rounded up).
-4. Re-code them blind in reliability mode. First-pass labels, suggestions,
-   filenames and metadata are hidden. Re-codes go to
+1. Freeze this document and finish the first pass over the CV pool.
+2. The studio draws a fixed 25% sample (seed 0, rounded up).
+3. Re-code it blind in reliability mode. Re-codes go to
    `data/labels.reliability.json`.
-5. Run `training.reliability`. It writes overall and per-class Cohen's kappa,
-   raw agreement and uncertainty counts to `server/models/reliability.json`.
-
-Re-code kappa is not an upper bound on classifier kappa because the samples
-and vocabularies differ (the classifier excludes `out_of_view`).
+4. Run `training.reliability` for per-class Cohen's kappa in
+   `server/models/reliability.json`.
 
 ## Prospective temporal holdout
 
 Set `HOLDOUT_CUTOFF` in `data/.env` to a date (`YYYY-MM-DD`, midnight UTC) or
-an ISO-8601 timestamp and restart the server. Until it's set, every label goes
-to `labels.json`.
+an ISO-8601 timestamp and restart the server.
 
-Once set:
-
-- Clips captured before the cut are the CV pool. Labels go to
+- Clips captured before the cut are the CV pool, labeled into
   `data/labels.json`.
-- Clips captured on or after the cut are holdout. The studio badges them
-  HOLDOUT and saves their labels to `data/labels.holdout.json`. Nothing that
-  trains, tunes or calibrates reads that file.
-- Capture time comes from the UTC timestamp in the filename, then the file
-  mtime. A clip with neither counts as holdout.
-- Setting the cut doesn't move existing labels. Re-labeling a post-cut clip
-  moves just that clip.
-- Holdout clips don't count toward the reliability sample or the clipping
-  backlog cap.
-- Open the holdout file once, for the final evaluation, to measure drift.
+- Clips captured on or after it are holdout. The studio badges them and saves
+  their labels to `data/labels.holdout.json`, which nothing that trains, tunes,
+  or calibrates reads.
+- Capture time comes from the filename timestamp, then the file mtime. A clip
+  with neither counts as holdout.
+- Holdout clips don't count toward the reliability sample or the clipping cap.
+- Open the holdout file once, for the final evaluation.
 
-Code is in `server/app/lib/holdout.py`, tested by
-`server/tests/test_holdout.py`.
+Code is in `server/app/lib/holdout.py`.
 
 ## Label storage
 
-`data/labels.json` stays flat:
-
-```json
-{
-  "recording-clip-2026-09-24T14-03-11.webm": "resting_sitting"
-}
-```
-
-Coder, time, ethogram version and uncertainty go in `data/labels.meta.json`.
-`data/labels.v1.json` archives the v1 labels, and `training.recoding_report`
-cross-tabs them against v2.
+`data/labels.json` is a flat `{filename: state}` map. Coder, time, ethogram
+version, and uncertainty go in `data/labels.meta.json`. `data/labels.v1.json`
+archives the v1 labels.
 
 ## Where the vocabulary lives
 
-`LABELS` order matters because it maps classifier output indices to names.
+`LABELS` order maps classifier output indices to names. A vocabulary change
+touches:
 
-- `server/shared/labels.py` (`LABELS`, `LABEL_PHRASE`)
-- `client/src/labels.js` (`LABELS`, `LABEL_COLOR`, `LABEL_PHRASE`, `LABEL_DEFINITION`)
-- `server/app/lib/valid_labels.py` (server-side validation)
-- `server/app/routers/notify.py` (alert email wording)
+- `server/shared/labels.py` and `client/src/labels.js`
+- `server/app/lib/valid_labels.py` and `server/app/routers/notify.py`
 - `client/src/components/LabelingStudio.jsx` and `RecordingGallery.jsx`
-- `agent/src/inference.hpp` (`kLabels`, `kRestingLabels`, checked against
-  `labels.py` by `agent/tests/test_labels.cpp`)
-- `agent/src/decision.cpp` and `server/shared/labels.py` (`interest_score`
-  treats the resting states as uninteresting)
+- `agent/src/inference.hpp` (`kLabels`, checked by `agent/tests/test_labels.cpp`)
+  and `agent/src/decision.cpp`
 
-After a vocabulary change, retrain and run `training/calibrate_gate.py` to
-recalibrate `AGENT_INTEREST_THRESHOLD`.
+Then retrain and rerun `training.calibrate_gate`.
