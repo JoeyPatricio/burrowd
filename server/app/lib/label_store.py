@@ -11,7 +11,8 @@ update_labels = _label_store.update
 # Agent-predicted labels awaiting review in Label Studio. Kept separate
 # from labels.json so the model's own (possibly wrong) predictions can never
 # feed back into training.
-_autolabel_store = create_store(DATA_DIR, "autolabels.json", {}, guard_wipe=True)
+# A review batch can legitimately resolve every pending suggestion.
+_autolabel_store = create_store(DATA_DIR, "autolabels.json", {})
 read_auto_labels = _autolabel_store.read
 update_auto_labels = _autolabel_store.update
 

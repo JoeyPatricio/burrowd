@@ -3,8 +3,8 @@
 ## Resume here (2026-12-18)
 
 - [ ] Score `tray.onnx` and `hires.onnx` at the live 0.15 threshold on a new UTC date before deployment. All dates on the Pi through December 18 have already been sampled. Keep any prospective behavior holdout separate.
-- [ ] Get an independent review of the rear-tray labels. Eight of the previous candidate's nine tray misses had oversized boxes around visible rabbits.
-- [ ] Test the tracking changes on new crossings before live integration. Clip 11 still lost an identity.
+- [x] Review the rear-tray boxes independently and rescore with the ambiguous infrared frame excluded.
+- [ ] Add overlapping rabbits from training dates to the detector dataset. Reserve new crossings for testing. Clip 11 has now informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
 
 ### Label Studio
@@ -20,10 +20,17 @@ The behavior holdout cutoff is still unset on the Pi.
 
 ### Tracking follow-up
 
+In clip 11, the first rabbit last matched at frame 2 and returned under a
+new ID at frame 35 (zero-based). Increasing the track buffer from 5 to 40
+frames left all five clips' scores unchanged. Raising the detector's NMS
+IoU threshold from 0.50 to 0.70 at 0.15 confidence reduced matches from
+51 to 50 out of 80 and increased false positives from 11 to 22 in clip 11.
+Keep the current NMS setting.
+
 A jump produced one missed detection at 5 FPS. ByteTrack failed to associate
 the returning rabbit for another six frames. Raising the minimum score for a
 new track to 0.50 removed the persistent false track at the left edge of clip
-64. A second pass used center distance for nearby detections within two frames
+64. The modified tracker used center distance during initial association for detections within two frames
 and used the measured box when the smoothed box overlapped it by less than
 0.50 IoU. This kept the jumping rabbit's ID in clip 54.
 
@@ -33,6 +40,13 @@ and used the measured box when the smoothed box overlapped it by less than
 | Initial ByteTrack | 351 | 74 | 17 | 2 |
 | Modified ByteTrack | 354 | 23 | 17 | 1 |
 
+At a 0.50 new-track threshold alone, ByteTrack scored 346 matches and 26
+false positives. Adding center distance gave 350 and 27. Using the measured
+box for large discrepancies gave the final 354 and 23. The detector row
+uses a 0.15 cutoff. Both trackers can associate detections down to 0.10.
+Zero ID changes can hide a complete miss. Neither tracker matched the
+second rabbit in any of the 35 scored frames of clip 13.
+
 The three extra overlap sequences were from August 30 and September 6. The
 review used interpolated boxes and omitted the first five frames of clip 13
 before the second rabbit entered. These results include the two tuning clips.
@@ -41,7 +55,9 @@ false positives. Keep tracking offline.
 
 Local files in `notes/detector/` include `locate.list`, `cut.py`, `bridge.py`,
 `hybrid.py` and `hybrid.track`. Run `trials.py hybrid.track` and
-`hybrideval.py` with the server runtime Python to rescore.
+`hybrideval.py` with the server runtime Python to rescore. Run
+`PYTHONPATH=. ../../server/.venv/bin/python reviews/ablation.py` for
+per-rabbit matches and `reviews/nms.py` the same way for the clip 11 test.
 
 ### Continuous tracking pilot
 
@@ -69,6 +85,14 @@ On the laptop, run `../../server/.venv/bin/python continuity.py` from
 via standard input in `~/.cache/burrowd/detector`.
 
 ### Rear-tray retraining (2026-12-18)
+
+An independent model reviewed the crops before seeing the boxes.
+It flagged the outline in infrared frame 74 and three daylight boxes.
+Adjacent frames confirm movement in the tray but leave the body outline
+unclear. Excluding frame 74 and adjusting boxes 86, 89 and 91 in a temporary
+copy gave 34/56 matches for the deployed model and 53/56 for the tray model
+at 0.15. The original scores below are unchanged. Frames 83 through 95
+repeat the same scene. See `notes/detector/reviews/sensitivity.py`.
 
 Added 34 frames from training dates, including partly hidden rabbits, empty beds,
 plush toys and the cat. The RTX 3060 run used 138 training frames with 173 boxes

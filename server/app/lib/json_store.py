@@ -33,16 +33,14 @@ class JsonStore:
         self._lock = asyncio.Lock()
 
     async def read(self) -> Any:
-        """Returns a copy of default_value ONLY when the file legitimately
-        doesn't exist or is blank. On a parse error (a mid-write partial read
-        or corruption) this RAISES, so callers abort instead of overwriting
-        good data with an empty value."""
+        """Missing files use the default. Only unguarded stores accept blank
+        files, since updating a truncated label file would replace its backup."""
         try:
             raw = await asyncio.to_thread(self.path.read_text, encoding="utf-8")
         except FileNotFoundError:
             return copy.deepcopy(self.default_value)
         text = raw.lstrip("﻿").strip()  # strip BOM/whitespace
-        if text == "":
+        if text == "" and not self.guard_wipe:
             return copy.deepcopy(self.default_value)
         try:
             return json.loads(text)
