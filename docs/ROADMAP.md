@@ -2,26 +2,130 @@
 
 ## Resume here (2026-12-18)
 
-- [ ] Verify **Show boxes** visually on the Pi's signed-in camera page.
-- [ ] Review the 10 missed rabbits and 3 false detections on the home test frames.
-- [ ] Annotate fresh sessions with dim lighting, occlusions and both rabbits.
-- [ ] Tune on validation frames and measure recall on new, untouched sessions.
-- [ ] Compare ByteTrack with detection alone on continuous footage.
+- [ ] Score `tray.onnx` and `hires.onnx` at the live 0.15 threshold on a new UTC date before deployment. All dates on the Pi through December 18 have already been sampled. Keep any prospective behavior holdout separate.
+- [ ] Get an independent review of the rear-tray labels. Eight of the previous candidate's nine tray misses had oversized boxes around visible rabbits.
+- [ ] Test the tracking changes on new crossings before live integration. Clip 11 still lost an identity.
+- [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
+
+### Label Studio
+
+The Pi serves the new dashboard. Similar and diverse searches passed against
+the live recordings. The browser test applied a batch to two local copies.
+No production labels changed during verification.
+
+The RTX 3060 indexed 293 recordings before December 18 UTC, including 48
+unlabeled clips at extraction. The [indexing guide](pipeline.md#visual-search-in-label-studio)
+covers updates. The index excludes newer footage for detector evaluation.
+The behavior holdout cutoff is still unset on the Pi.
+
+### Tracking follow-up
+
+A jump produced one missed detection at 5 FPS. ByteTrack failed to associate
+the returning rabbit for another six frames. Raising the minimum score for a
+new track to 0.50 removed the persistent false track at the left edge of clip
+64. A second pass used center distance for nearby detections within two frames
+and used the measured box when the smoothed box overlapped it by less than
+0.50 IoU. This kept the jumping rabbit's ID in clip 54.
+
+| Five clips at 5 FPS | Matches out of 470 | False positives | Gaps | ID changes |
+| --- | ---: | ---: | ---: | ---: |
+| Detector alone | 356 | 104 | 15 | N/A |
+| Initial ByteTrack | 351 | 74 | 17 | 2 |
+| Modified ByteTrack | 354 | 23 | 17 | 1 |
+
+The three extra overlap sequences were from August 30 and September 6. The
+review used interpolated boxes and omitted the first five frames of clip 13
+before the second rabbit entered. These results include the two tuning clips.
+On the three extra clips the modification lost four matches without reducing
+false positives. Keep tracking offline.
+
+Local files in `notes/detector/` include `locate.list`, `cut.py`, `bridge.py`,
+`hybrid.py` and `hybrid.track`. Run `trials.py hybrid.track` and
+`hybrideval.py` with the server runtime Python to rescore.
+
+### Continuous tracking pilot
+
+Two 12-second December 18 clips have provisional identity labels at 5 FPS.
+The review covered all 120 sampled frames after keyframe interpolation.
+Both runs used `tray.onnx` at 0.15 confidence. ByteTrack also used detections
+down to 0.10 for association. Each rabbit could match one box at IoU ≥ 0.50.
+
+| Clip | Method | Matches | False positives | Gaps | ID changes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 54, jump and overlap | Detector | 98/120 | 3 | 6 | N/A |
+| 54, jump and overlap | ByteTrack | 86/120 | 5 | 8 | 1 |
+| 64, mostly separated | Detector | 120/120 | 60 | 0 | N/A |
+| 64, mostly separated | ByteTrack | 120/120 | 48 | 0 | 0 |
+
+A gap is a run of misses between matches for the same rabbit. In clip 54,
+the jumping rabbit went unmatched for seven frames and returned with a new
+ID. That counts as an ID change, even without a swap between rabbits.
+Keep tracking off. These two clips are a diagnostic sample.
+
+On the laptop, run `../../server/.venv/bin/python continuity.py` from
+`notes/detector/` to rescore `all.seq` and `all.track` against `dense.json`.
+`full.py` generates sequences from `fresh/list`. The desktop runs
+`PYTHONPATH=trackdeps .venv/bin/python bytetrack.py .15` on those sequences
+via standard input in `~/.cache/burrowd/detector`.
+
+### Rear-tray retraining (2026-12-18)
+
+Added 34 frames from training dates, including partly hidden rabbits, empty beds,
+plush toys and the cat. The RTX 3060 run used 138 training frames with 173 boxes
+and 23 validation frames. The Pi still runs `hires.onnx`.
+
+| Evaluation at 0.50 IoU | Confidence | Matches | False positives | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 17 new clips, deployed | 0.15 | 16/22 | 6 | 73% | 73% |
+| 17 new clips, tray | 0.15 | 16/22 | 3 | 84% | 73% |
+| 17 new clips, tray | 0.60 | 15/22 | 2 | 88% | 68% |
+| December 18, deployed | 0.15 | 35/58 | 39 | 47% | 60% |
+| December 18, tray | 0.15 | 54/58 | 12 | 82% | 93% |
+
+The 17 clips came from five existing test dates. The best validation F1 in the
+threshold sweep was at 0.60. Comparing at the live threshold preserved recall
+on the new clips. On the previously reviewed December 18 frames, the tray model
+matched 13 of 14 rear-tray boxes at 0.15. Those frames informed the training
+priorities, so use a fresh date for the deployment decision.
+
+### Earlier December 18 detector review
+
+Joe verified **Show boxes** on the signed-in camera page. Reviewing the original
+10 misses and 3 false detections exposed labels on a cat, a plush toy and a bowl,
+plus missing and duplicate boxes. With revised labels on those 15 frames, the
+deployed detector matched 13 of 14 rabbits in 17 predictions. The earlier 58%
+recall estimate used 24 provisional boxes.
+
+The new run used 104 training and 23 validation frames, including dim scenes,
+occlusions and both rabbits. Dates are disjoint across splits. At 0.30 confidence
+the candidate matched 23 of 25 validation boxes in 27 predictions.
+
+On December 18 UTC, we scored one frame three seconds into each of 50 recordings
+against 58 provisional boxes at IoU ≥ 0.50. Nearby recordings repeat some scenes.
+
+| Detector | Confidence | Matches | False positives | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Deployed | 0.15 | 35 | 39 | 47% | 60% |
+| Candidate | 0.30 | 45 | 29 | 61% | 78% |
+| Candidate with ByteTrack | 0.30 | 44 | 28 | 61% | 76% |
+
+ByteTrack processed 16 frames per recording at 5 FPS. Only the last frame was
+scored. It removed one false positive and lost one match. Keep tracking off.
 
 ### Current baseline
 
 - `ssh rabbit` runs the live camera under `/opt/bunny-tracker` with `bunnycam-*` services.
 - [Private preview](pipeline.md#optional-rabbit-boxes) runs YOLO11n at 512 px, up to 5 FPS.
-- Pi processing time was 148 ms median and 154 ms p95 with capture running.
-- Home split by date used 63 training, 13 validation and 15 test frames.
-- At 0.15 confidence and 0.50 IoU, 14 of 17 predictions matched a rabbit among 24 provisional boxes (82% precision, 58% recall).
+- With capture running at 0.15 detector confidence, both models took 148 ms median. P95 was 156 ms deployed and 154 ms for the tray model. All 75 timed frames per model finished within 200 ms.
 - Tracking and behavior alerts are still off. No seven-state model has been promoted.
-- Server tests passed (20 passed, 1 local-data check deselected).
+- All 52 agent tests and 20 server tests passed. The separate decoder parity check passed at 8 and 16 samples on five Pi clips, including the first scheduled recording.
 
 ### Where to resume
 
-- On the laptop, `notes/detector/` holds frames, `ground.jsonl`, corrected `boxes.txt`, splits and `score.py`.
-- Run `ssh desktop`, then `cd ~/.cache/burrowd/detector` for the RTX 3060 training environment and `runs/hires/`.
+- Once a new UTC day has enough footage, run `../../server/.venv/bin/python compare_day.py 2026-12-19` in `notes/detector/`. Check the Pi's holdout cutoff first. The first run fixes a sample of up to 50 clips and extracts one frame three seconds into each. Label the images before running the same command with `--score`. At 0.15, compare matches, predictions and ground-truth counts in that order.
+- In `notes/detector/`, run `../../server/.venv/bin/python report3.py 0.15` to compare all three models. `round3/` holds the new labels, clip list and Pi benchmark logs. The desktop run is `~/.cache/burrowd/detector/runs/tray512/`.
+- On the laptop, `notes/detector/` holds the original `local/` split and revised `clean/` split. Run `../../server/.venv/bin/python clean_score.py dec18 hires.onnx revised.onnx` there to rescore.
+- Run `ssh desktop`, then `cd ~/.cache/burrowd/detector` for the RTX 3060 training environment and runs `hires/` and `revised512/` under `runs/`.
 - The deployed `server/models/rabbit.onnx` matches `notes/detector/hires.onnx`. Both are git-ignored.
 - The Pi's last inventory had 212 behavior labels, 33 out-of-view clips and 78 unlabeled clips.
 - `notes/rabbit-collection/` holds 112 unlabeled excerpts across three galleries. Keep them out of local evaluation.
@@ -29,12 +133,12 @@
 ## Make data collection smarter
 
 - [ ] Match frame sampling across training, evaluation and live inference.
-- [ ] Add periodic recording alongside motion capture.
-- [ ] Save the segment containing the trigger and reject empty uploads.
+- [x] Add periodic recording alongside motion capture.
+- [x] Queue the active segment on motion and reject zero-byte uploads.
 - [ ] Reserve a [temporal holdout](ethogram.md#prospective-temporal-holdout) before indexing.
-- [ ] Extract and cache DINOv2 embeddings.
-- [ ] Add similarity search to Labeling Studio.
-- [ ] Add bulk labeling and diverse clip selection.
+- [x] Extract and cache DINOv2 embeddings.
+- [x] Add similarity search to Label Studio.
+- [x] Add bulk labeling and diverse clip selection.
 
 ## Collect outside footage alongside local recordings
 
@@ -59,7 +163,8 @@
 
 ## Turn detections into tracking
 
-- [ ] Integrate ByteTrack.
+- [x] Compare ByteTrack with detection alone on short continuous clips.
+- [ ] Integrate ByteTrack if longer tests show a benefit.
 - [ ] Save timestamped trajectories.
 - [ ] Draw movement trails.
 - [ ] Add configurable room zones.
