@@ -24,6 +24,7 @@ struct DecisionParams {
     double motion_capture = 2.5;
     int motion_streak = 3;
     double capture_cooldown_sec = 30;
+    int periodic_seconds = 0;
     double clip_threshold = 2.5;
     int clip_streak = 1;
     double clip_cooldown_sec = 8;
@@ -62,7 +63,7 @@ struct Decision {
     bool motion_event = false;
     bool publish_prediction = false;
     double threshold = 0.0;
-    std::string action = "none";  // none | alert | motion_capture | clip
+    std::string action = "none";  // none | alert | motion_capture | periodic | clip
 };
 
 // Same keys and shapes as the Python dict (camelCase, null for None).
@@ -103,6 +104,7 @@ private:
     int streak_count_ = 0;
     std::vector<std::pair<std::string, double>> streak_scores_;  // insertion order matters
     int motion_streak_ = 0;
+    std::optional<double> next_periodic_;
     double last_capture_at_ = 0.0;
 };
 

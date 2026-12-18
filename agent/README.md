@@ -9,7 +9,7 @@ view, predictions, clips, and alerts to the server. It reads `data/.env` and
 |---|---|
 | `src/motion` | Pixel-diff motion level, hot cells, and lighting changes |
 | `src/inference` | Frame normalization, ONNX backbone and temporal head, `promoted.json` checks |
-| `src/decision` | Per-frame decision: alert, motion clip, or clipping, with streaks and cooldowns |
+| `src/decision` | Alerts, motion capture, periodic sampling and Clipping Mode |
 | `src/ffmpeg` | ffmpeg arguments and lifecycle, raw frames, and the MJPEG live view on fd 3 |
 | `src/server` | HTTP client, uploads, the pending-clip queue, and segment pruning |
 | `src/main.cpp` | Configuration, the monitor state machine, threads, and signals |
@@ -17,6 +17,19 @@ view, predictions, clips, and alerts to the server. It reads `data/.env` and
 The fixtures in `tests/fixtures/` have no generator. Edit them by hand when
 behavior changes on purpose. The inference fixture uses `backbone_fp32.onnx`
 because int8 output varies across x86 CPUs.
+
+## Collect quiet periods
+
+Set `AGENT_PERIODIC_SECONDS=900` in `data/.env` and restart the agent to
+sample every 15 minutes in normal mode. The default is `0` (off). The first
+interval starts with the first frame. Clipping Mode suspends the timer.
+Periodic samples leave the motion and alert cooldown unchanged.
+
+Motion and periodic capture queue the segment being written and upload it
+once ffmpeg opens the next segment. Multiple triggers in one segment produce
+one queued clip. The server names periodic samples `recording-periodic-*.webm`
+and applies the same free-disk floor as motion clips. Update the server
+before enabling periodic sampling.
 
 ## Build and test
 

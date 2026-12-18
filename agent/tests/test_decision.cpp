@@ -53,6 +53,26 @@ ClippingConfig read_config(const json& j) {
     return c;
 }
 
+TEST_CASE("periodic sampling leaves motion cooldown and Clipping Mode alone", "[decision]") {
+    DecisionParams p;
+    p.periodic_seconds = 60;
+    p.motion_streak = 1;
+    DecisionLoop loop(p, nullptr);
+    CHECK(loop.decide({}, {}, 100).action == "none");
+    CHECK(loop.decide({}, {}, 160).action == "periodic");
+    CHECK(loop.decide({5, 1, false}, {}, 161).action == "motion_capture");
+    CHECK(loop.decide({5, 1, false}, {}, 220).action == "motion_capture");
+    CHECK(loop.decide({}, {}, 221).action == "none");
+    ClippingConfig config;
+    config.clipping = true;
+    loop.apply_clipping_config(config);
+    CHECK(loop.decide({}, {}, 300).action == "none");
+    CHECK(loop.decide({}, {}, 400).action == "none");
+    loop.apply_clipping_config({});
+    CHECK(loop.decide({}, {}, 500).action == "none");
+    CHECK(loop.decide({}, {}, 560).action == "periodic");
+}
+
 TEST_CASE("DecisionLoop replays every Python golden operation", "[decision][golden]") {
     std::ifstream input(burrowd::test::kFixtures / "decisions.jsonl");
     REQUIRE(input.is_open());

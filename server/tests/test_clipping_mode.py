@@ -31,6 +31,7 @@ class FakeUpload:
     content_type = "video/webm"
 
     def __init__(self, payload: bytes = b"\x1a\x45\xdf\xa3fake webm"):
+        self.size = len(payload)
         self.file = io.BytesIO(payload)
 
 
@@ -159,6 +160,10 @@ async def test_low_disk_also_stops_normal_motion_uploads() -> None:
             await asyncio.sleep(0.002)
             return await rec.upload_recording(FakeUpload(), **kwargs)
 
+        empty = await rec.upload_recording(FakeUpload(b""), source="motion")
+        check("empty uploads are rejected before saving", empty.status_code == 400 and written() == 0)
+        periodic = await upload(source="periodic")
+        check("periodic sampling respects the disk floor", periodic.status_code == 507 and not stopped)
         clip = await upload(source="clipping")
         check("a low-disk clipping upload is refused with 507",
               getattr(clip, "status_code", None) == 507, str(clip))
@@ -181,6 +186,9 @@ async def test_low_disk_also_stops_normal_motion_uploads() -> None:
         check("motion uploads resume once the floor clears",
               isinstance(motion, dict) and motion["filename"].startswith("recording-2"), str(motion))
         check("clipping stays stopped until re-armed", state["clipping"] is False)
+
+        periodic = await upload(source="periodic")
+        check("periodic clips are identifiable", periodic["filename"].startswith("recording-periodic-"))
 
         # The backlog cap is clipping's alone: a full queue never blocks motion.
         state["clippingMaxUnlabeled"] = 1

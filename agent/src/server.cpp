@@ -162,6 +162,10 @@ std::optional<std::string> Clips::upload_segment(std::optional<std::string> name
         log("  segment " + *name + " unreadable (read error) — skipping upload");
         return {};
     }
+    if (data.view().empty()) {
+        log("  empty segment " + *name + " skipped");
+        return {};
+    }
     auto r = client_.post_recording(data.str(), source);
     if (r.status == 507) {
         std::lock_guard lock(mu_);
@@ -208,14 +212,7 @@ void Clips::upload_and_alert(const Alert& a, double now) {
         (truthy(result.value("sent", nlohmann::json())) ? "sent" : display(reason)));
 }
 
-void Clips::upload_motion_clip(double m, double now) {
-    auto f = upload_segment({}, "motion", now);
-    if (f)
-        log("  ↑ Motion clip " + *f + " saved unlabeled (motion=" + motion_text(m) +
-            ") — review in Label Studio");
-}
-
-void Clips::queue_clip(double m) {
+void Clips::queue_clip(double m, std::string source) {
     auto segs = segments_by_mtime(options_.seg_dir);
     if (segs.empty()) {
         log("  (no segment being written yet — skipping clip)");
@@ -228,7 +225,7 @@ void Clips::queue_clip(double m) {
         return;
     auto key = std::pair{s.name, rounded(s.mtime)};
     if (std::find(clipped_.begin(), clipped_.end(), key) != clipped_.end()) return;
-    pending_.push_back({s.name, s.mtime, m, next_pending_id_++});
+    pending_.push_back({s.name, std::move(source), m, next_pending_id_++});
     log("  ⧗ Clip queued (motion=" + motion_text(m) + ") — waiting for " + s.name + " to close");
 }
 
@@ -246,7 +243,11 @@ void Clips::drain_once(double now) {
         auto s =
             std::find_if(segs.begin(), segs.end(), [&](const auto& s) { return s.name == p.name; });
         bool vanished = s == segs.end();
-        if (!vanished && !(segs.back().mtime > s->mtime || now - s->mtime > settle)) continue;
+        // A slow encoder can leave the active file empty past the settle timeout.
+        // Only Clipping Mode flushes a stalled final segment without a successor.
+        if (!vanished && s->name == segs.back().name &&
+            (p.source != "clipping" || now - s->mtime <= settle))
+            continue;
         {
             std::lock_guard lock(mu_);
             auto entry = std::find_if(pending_.begin(), pending_.end(),
@@ -262,7 +263,7 @@ void Clips::drain_once(double now) {
             continue;
         }
         try {
-            auto f = upload_segment(p.name, "clipping", now);
+            auto f = upload_segment(p.name, p.source, now);
             if (f)
                 log("  ↑ Clip " + *f + " saved unlabeled (motion=" + motion_text(p.motion) +
                     ") — review in Label Studio");

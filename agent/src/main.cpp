@@ -150,6 +150,7 @@ struct Config {
         p.motion_capture = std::stod(env("AGENT_MOTION_CAPTURE", "2.5"));
         p.motion_streak = std::stoi(env("AGENT_MOTION_STREAK", "3"));
         p.capture_cooldown_sec = std::stod(env("AGENT_CAPTURE_COOLDOWN_SEC", "30"));
+        p.periodic_seconds = std::stoi(env("AGENT_PERIODIC_SECONDS", "0"));
         p.clip_streak = std::stoi(env("AGENT_CLIPPING_STREAK", "1"));
         const std::string run_model = env("AGENT_CLIPPING_RUN_MODEL", "0");
         p.clip_run_model =
@@ -386,6 +387,17 @@ private:
                         m.lighting ? "  (scene-wide change, scored 0)" : "");
         const bool dry_run = loop_->dry_run();
 
+        // Select the active segment before telemetry can block on the network.
+        if (d.action == "motion_capture" || d.action == "periodic" ||
+            (d.action == "clip" && !dry_run)) {
+            try {
+                clips_.queue_clip(m.level, d.action == "clip"       ? "clipping"
+                                           : d.action == "periodic" ? "periodic"
+                                                                    : "motion");
+            } catch (const std::exception& err) {
+                log(std::string("  clip error: ") + err.what());
+            }
+        }
         if (loop_->clipping()) {
             const bool clip = d.action == "clip";
             log(std::format("{}  →  clipping (threshold {:.1f}){}", head, d.threshold,
@@ -421,19 +433,12 @@ private:
             }
         }
 
-        try {
-            if (d.action == "alert") {
+        if (d.action == "alert") {
+            try {
                 clips_.upload_and_alert(*d.alert, now_seconds());
-            } else if (d.action == "motion_capture") {
-                clips_.upload_motion_clip(m.level, now_seconds());
-            } else if (d.action == "clip" && !dry_run) {
-                clips_.queue_clip(m.level);
+            } catch (const std::exception& err) {
+                log(std::string("  alert error: ") + err.what());
             }
-        } catch (const std::exception& err) {
-            const char* what = d.action == "alert"            ? "  alert error: "
-                               : d.action == "motion_capture" ? "  capture error: "
-                                                              : "  clip error: ";
-            log(std::string(what) + err.what());
         }
     }
 

@@ -71,6 +71,7 @@ bool DecisionLoop::apply_clipping_config(const ClippingConfig& config) {
         streak_scores_.clear();
         last_label_.reset();
         last_capture_at_ = 0.0;
+        next_periodic_.reset();
         if (predictor_) predictor_->clear();
     }
     return changed;
@@ -84,6 +85,7 @@ void DecisionLoop::reset() {
     streak_count_ = 0;
     streak_scores_.clear();
     last_capture_at_ = 0.0;
+    next_periodic_.reset();
 }
 
 Prediction DecisionLoop::classify(std::span<const std::uint8_t> frame) {
@@ -159,6 +161,12 @@ Decision DecisionLoop::decide(const Motion& motion, std::span<const std::uint8_t
         streak_scores_.clear();
         motion_streak_ = 0;
         d.action = clipping_ ? "clip" : (d.behavior_alert ? "alert" : "motion_capture");
+    }
+    if (!clipping_ && params_.periodic_seconds > 0) {
+        if (!next_periodic_ || now >= *next_periodic_) {
+            if (next_periodic_ && d.action == "none") d.action = "periodic";
+            next_periodic_ = now + params_.periodic_seconds;
+        }
     }
     return d;
 }

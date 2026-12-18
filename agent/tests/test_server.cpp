@@ -256,14 +256,14 @@ TEST_CASE("latest finished segment requires two files and skips stale footage", 
     Fixture f;
     ServerClient client(f.stub.url, "token");
     Clips c(f.options(), client);
-    c.upload_motion_clip(5, 1000);
+    c.upload_and_alert({"rearing", 95}, 1000);
     f.file("a.webm", 960);
-    c.upload_motion_clip(5, 1000);
+    c.upload_and_alert({"rearing", 95}, 1000);
     f.file("b.webm", 999);
-    c.upload_motion_clip(5, 1000);
+    c.upload_and_alert({"rearing", 95}, 1000);
     CHECK(f.uploaded().empty());
     f.file("a.webm", 980);
-    c.upload_motion_clip(5, 1000);
+    c.upload_and_alert({"rearing", 95}, 1000);
     CHECK(f.uploaded() == std::vector<std::string>{"a.webm"});
 }
 TEST_CASE("segment opened in the same tick its predecessor closed counts as newest", "[server]") {
@@ -272,8 +272,29 @@ TEST_CASE("segment opened in the same tick its predecessor closed counts as newe
     Clips c(f.options(), client);
     f.file("seg-99999.webm", 999);
     f.file("seg-100000.webm", 999);
-    c.upload_motion_clip(5, 1000);
+    c.upload_and_alert({"rearing", 95}, 1000);
     CHECK(f.uploaded() == std::vector<std::string>{"seg-99999.webm"});
+}
+TEST_CASE("periodic clips wait for rotation and skip empty segments", "[server]") {
+    Fixture f;
+    ServerClient client(f.stub.url, "token");
+    Clips c(f.options(), client);
+    f.file("seg-00001.webm", 1000);
+    c.queue_clip(0, "periodic");
+    c.drain_once(1001);
+    CHECK(f.uploaded().empty());
+    f.file("seg-00002.webm", 1000);
+    c.drain_once(1001);
+    CHECK(f.sent_sources() == std::vector<std::string>{"periodic"});
+    c.queue_clip(0, "periodic");
+    std::filesystem::resize_file(f.dir / "seg-00002.webm", 0);
+    const double now = segments_by_mtime(f.dir).back().mtime + 30;
+    c.drain_once(now);
+    CHECK(c.has_pending());
+    f.file("seg-00003.webm", now);
+    c.drain_once(now);
+    CHECK_FALSE(c.has_pending());
+    CHECK(f.uploaded() == std::vector<std::string>{"seg-00001.webm"});
 }
 TEST_CASE("motion source alert endpoints and budget episodes", "[server]") {
     Fixture f;
@@ -281,23 +302,31 @@ TEST_CASE("motion source alert endpoints and budget episodes", "[server]") {
     Clips c(f.options(), client);
     f.file("a.webm", 990);
     f.file("b.webm", 999);
-    c.upload_motion_clip(5, 1000);
+    int number = 0;
+    auto motion = [&] {
+        c.queue_clip(5, "motion");
+        ++number;
+        f.file("next" + std::to_string(number) + ".webm", 999 + number);
+        c.drain_once(1000 + number);
+    };
+    motion();
+    CHECK(f.uploaded() == std::vector<std::string>{"b.webm"});
     c.upload_and_alert({"rearing", 95}, 1000);
     CHECK(f.sent_sources() == std::vector<std::string>{"motion", ""});
     CHECK(f.sent_paths() ==
           std::vector<std::string>{"/api/labels/saved.webm/suggest", "/api/notify"});
     Logs logs;
     f.status = 507;
-    c.upload_motion_clip(5, 1000);
-    c.upload_motion_clip(5, 1000);
+    motion();
+    motion();
     CHECK(logs.count("Motion capture refused by the server: disk floor") == 1);
     f.status = 200;
-    c.upload_motion_clip(5, 1000);
+    motion();
     f.status = 507;
-    c.upload_motion_clip(5, 1000);
+    motion();
     CHECK(logs.count("Motion capture refused by the server: disk floor") == 2);
     c.reset_budget_block();
-    c.upload_motion_clip(5, 1000);
+    motion();
     CHECK(logs.count("Motion capture refused") == 3);
 }
 TEST_CASE("prune only removes webm older than cutoff", "[server]") {
@@ -351,7 +380,6 @@ TEST_CASE("drain consumes attempted clips after a transport failure and continue
     c.queue_clip(5);
     CHECK_FALSE(c.has_pending());
     CHECK(logs.count("clip drain error:") == 2);
-    REQUIRE_THROWS(c.upload_motion_clip(5, 1000));
     REQUIRE_THROWS(c.upload_and_alert({"rearing", 95}, 1000));
 }
 TEST_CASE("clip queued during an upload survives the drain snapshot", "[server]") {

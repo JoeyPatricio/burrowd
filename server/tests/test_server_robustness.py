@@ -198,6 +198,7 @@ async def test_upload_and_grab_in_a_temp_dir() -> None:
 
         class FakeUpload:
             content_type = "video/webm"
+            size = len(payload)
             file = io.BytesIO(payload)
 
         result = await rec.upload_recording(FakeUpload())

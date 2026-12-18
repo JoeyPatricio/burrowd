@@ -60,8 +60,7 @@ struct ClipOptions {
     double clip_segment_secs = 8;
 };
 
-// The segment queue and uploads: alert clips, motion clips, queued Clipping
-// Mode clips and segment pruning. Thread-safe: the frame thread queues and
+// The segment queue, uploads and pruning. The frame thread queues clips and
 // alerts while the drain thread uploads. `now` is wall clock seconds,
 // injected for tests.
 class Clips {
@@ -70,8 +69,7 @@ public:
 
     void set_timing(double segment_max_age_sec, double clip_segment_secs);
     void upload_and_alert(const Alert& alert, double now);
-    void upload_motion_clip(double motion_level, double now);
-    void queue_clip(double motion_level);
+    void queue_clip(double motion_level, std::string source = "clipping");
     void drain_once(double now);
     void prune(double now, double cutoff_age_sec = 600);
     void clear_queue();         // mode change or resume: pending + clipped sets
@@ -84,7 +82,7 @@ private:
 
     struct Pending {
         std::string name;
-        double mtime;
+        std::string source;
         double motion;
         std::size_t id;
     };

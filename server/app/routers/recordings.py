@@ -30,14 +30,12 @@ router = APIRouter()
 # to fix here.
 GRAB_STALE_MS = 60_000
 
-# Upload sources. Clips harvested by Clipping Mode are subject to the whole
-# budget in lib/clip_budget.py. Automatic motion clips get the free-disk floor
-# only: they are not labeling backlog, but in normal mode they fire on motion
-# alone and would otherwise fill the disk after clipping auto-stops. An
-# untagged upload (an alert clip) is never refused.
+# Clipping Mode observes both the backlog cap and free-disk floor.
+# Motion and periodic samples observe the floor. Alerts are untagged.
 CLIPPING_SOURCE = "clipping"
 MOTION_SOURCE = "motion"
-UPLOAD_SOURCES = (None, CLIPPING_SOURCE, MOTION_SOURCE)
+PERIODIC_SOURCE = "periodic"
+UPLOAD_SOURCES = (None, CLIPPING_SOURCE, MOTION_SOURCE, PERIODIC_SOURCE)
 
 
 def _scan_recordings() -> list[dict]:
@@ -166,7 +164,10 @@ async def upload_recording(video: UploadFile, source: Annotated[str | None, Form
     if source not in UPLOAD_SOURCES:
         return JSONResponse(status_code=400, content={"error": "Unknown upload source"})
 
-    if source == MOTION_SOURCE:
+    if video.size == 0:
+        return JSONResponse(status_code=400, content={"error": "Empty recording"})
+
+    if source in (MOTION_SOURCE, PERIODIC_SOURCE):
         usage = await _current_usage()
         if usage["diskLow"]:
             # Refused per upload, never latched: motion clips resume on their
@@ -189,6 +190,8 @@ async def upload_recording(video: UploadFile, source: Annotated[str | None, Form
             )
 
     prefix = "recording-clip-" if source == CLIPPING_SOURCE else "recording-"
+    if source == PERIODIC_SOURCE:
+        prefix = "recording-periodic-"
     filename = f"{prefix}{filename_timestamp()}.webm"
     dest = RECORDINGS_DIR / filename
     stat = await asyncio.to_thread(_save_upload, video.file, dest)
