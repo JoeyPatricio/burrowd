@@ -9,12 +9,13 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Request
+import numpy as np
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.auth import is_authed
-from app.config import RECORDINGS_DIR
+from app.config import MODELS_ONNX_DIR, RECORDINGS_DIR
 from app.lib import holdout
 from app.lib.label_store import (
     read_auto_labels,
@@ -45,6 +46,10 @@ class LabelBody(BaseModel):
     # Optional so older clients and scripts that send only {label} keep
     # working; the studio always sends it.
     coder: str | None = None
+
+
+class BatchBody(LabelBody):
+    filenames: list[str] = Field(min_length=1, max_length=12)
 
 
 class MetaBody(BaseModel):
@@ -249,6 +254,86 @@ async def delete_reliability_label(filename: str):
         return JSONResponse(status_code=500, content={"error": "Failed to delete re-code", "detail": str(err)})
 
 
+INDEX = MODELS_ONNX_DIR / "cache" / "dinov2.npz"
+
+
+def _review_clips(seed: str | None, excluded: set[str]) -> list[str]:
+    if not INDEX.is_file():
+        raise HTTPException(503, "Build the DINOv2 index before searching.")
+    with np.load(INDEX) as index:
+        names = index["names"].tolist()
+        vectors = index["vectors"]
+    pool = set(_list_pool_recordings())
+    if seed is not None and (seed not in pool or seed not in names):
+        raise HTTPException(404, "This clip is outside the search index.")
+    candidates = [i for i, name in enumerate(names)
+                  if name in pool and name not in excluded and name != seed]
+    if not candidates:
+        return []
+    features = vectors[candidates]
+    if seed is not None:
+        order = np.argsort(-(features @ vectors[names.index(seed)]))[:12]
+    else:
+        # Start near the center, then take the least similar remaining clip.
+        order = [int(np.argmax(features @ features.mean(axis=0)))]
+        nearest = np.full(len(features), -np.inf)
+        while len(order) < min(12, len(features)):
+            nearest = np.maximum(nearest, features @ features[order[-1]])
+            nearest[order] = np.inf
+            order.append(int(np.argmin(nearest)))
+    return [names[candidates[i]] for i in order]
+
+
+@router.get("/review")
+async def review_clips(seed: str | None = None):
+    held = await read_holdout_labels()
+    if seed in held:
+        raise HTTPException(404, "This clip is outside the search index.")
+    excluded = set(await read_labels()).union(held)
+    return {"clips": await asyncio.to_thread(_review_clips, seed, excluded)}
+
+
+async def _reviewed(filenames: list[str], body: LabelBody, is_held: bool) -> bool:
+    # Labels have committed. A sidecar failure must not invite a second write.
+    try:
+        await update_auto_labels(lambda auto: {k: v for k, v in auto.items() if k not in filenames})
+    except (OSError, ValueError) as err:
+        log.warning("Could not clear suggestions: %s", err)
+
+    def stamp(meta):
+        for name in filenames:
+            entry = meta.setdefault(name, {})
+            entry.update(ethogram_version=ETHOGRAM_VERSION, coder=_clean_coder(body.coder),
+                         coded_at=_now_iso(), holdout=is_held)
+            entry.setdefault("uncertain", False)
+        return meta
+
+    try:
+        await update_label_meta(stamp)
+        return True
+    except (OSError, ValueError) as err:
+        log.warning("labels.meta.json not updated for %s: %s", filenames, err)
+        return False
+
+
+@router.post("/batch")
+async def label_batch(body: BatchBody):
+    if body.label not in VALID_LABELS:
+        raise HTTPException(400, "Invalid label")
+    names = set(body.filenames)
+    pool = await asyncio.to_thread(_list_pool_recordings)
+    if not names.issubset(pool) or names.intersection(await read_holdout_labels()):
+        raise HTTPException(409, "The selection includes a missing or held-out clip.")
+
+    def add(labels):
+        if names.intersection(labels):
+            raise HTTPException(409, "A selected clip already has a label. Refresh and try again.")
+        return {**labels, **dict.fromkeys(names, body.label)}
+
+    await update_labels(add)
+    return {"metaSaved": await _reviewed(body.filenames, body, False)}
+
+
 @router.post("/{filename:path}/suggest")
 async def suggest_label(filename: str, body: LabelBody):
     """Record the agent's predicted label as a review suggestion. Deliberately
@@ -293,32 +378,7 @@ async def set_label(filename: str, body: LabelBody):
             held_now = await read_holdout_labels()
             if filename in held_now:
                 await update_holdout_labels(drop)
-        # The human has reviewed this clip — the agent's suggestion is resolved.
-        try:
-            await update_auto_labels(lambda auto: {k: v for k, v in auto.items() if k != filename})
-        except Exception:
-            pass
-        # Provenance after the label, and best-effort: the label is the
-        # training data and has already saved, so a sidecar failure must not
-        # read as a failed save. It is reported in the response instead, so
-        # the studio can say so rather than drop it silently.
-        coder = _clean_coder(body.coder)
-
-        def stamp(meta):
-            entry = dict(meta.get(filename) or {})
-            entry["ethogram_version"] = ETHOGRAM_VERSION
-            entry["coder"] = coder
-            entry["coded_at"] = _now_iso()
-            entry.setdefault("uncertain", False)
-            entry["holdout"] = is_held
-            return {**meta, filename: entry}
-
-        try:
-            await update_label_meta(stamp)
-            meta_saved = True
-        except Exception as err:
-            log.warning("labels.meta.json not updated for %s: %s", filename, err)
-            meta_saved = False
+        meta_saved = await _reviewed([filename], body, is_held)
         return {"filename": filename, "label": body.label, "metaSaved": meta_saved, "holdout": is_held}
     except Exception as err:
         return JSONResponse(status_code=500, content={"error": "Failed to save label", "detail": str(err)})

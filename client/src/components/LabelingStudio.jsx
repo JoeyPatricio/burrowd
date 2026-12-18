@@ -512,7 +512,94 @@ function StripThumb({ filename, onClick }) {
   );
 }
 
+function ClipReview({ seed, coder, onClose, onSaved }) {
+  const dialog = useRef(null);
+  const [clips, setClips] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    dialog.current.showModal();
+    const controller = new AbortController();
+    const query = seed ? `?seed=${encodeURIComponent(seed)}` : "";
+    async function load() {
+      try {
+        const res = await fetch(`/api/labels/review${query}`, { signal: controller.signal });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || data.error || "Search failed.");
+        setClips(data.clips);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [seed]);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await fetch("/api/labels/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filenames: selected, label: code, coder }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.error || "Could not save the selection.");
+      onSaved(selected, code, data.metaSaved);
+    } catch (err) {
+      setError(err.message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog className="clip-review" ref={dialog} aria-label="Review unlabeled clips"
+      onCancel={(event) => saving ? event.preventDefault() : onClose()}>
+      <div className="review-bar">
+        <strong>{seed ? "Similar clips" : "Diverse clips"}</strong>
+        <button className="mode-btn" disabled={saving} onClick={onClose}>Close</button>
+      </div>
+      <p>Review each video before selecting it. Only indexed, unlabeled clips appear here.</p>
+      {!clips && error && <p role="alert">{error}</p>}
+      {!clips && !error && <p>Searching…</p>}
+      {clips?.length === 0 && <p>No eligible clips remain in this index.</p>}
+      <div className="review-grid">
+        {clips?.map((name) => (
+          <div key={name}>
+            <video controls muted playsInline preload="metadata" src={`/recordings/${name}`} />
+            <label>
+              <input type="checkbox" disabled={saving} checked={selected.includes(name)}
+                onChange={(e) => setSelected(e.target.checked
+                  ? [...selected, name] : selected.filter((item) => item !== name))} />
+              {name}
+            </label>
+          </div>
+        ))}
+      </div>
+      {clips?.length > 0 && (
+        <div className="review-bar">
+          {error && <p role="alert">{error}</p>}
+          <select aria-label="Batch label" className="mode-btn" value={code}
+            disabled={saving} onChange={(e) => setCode(e.target.value)}>
+            <option value="">Choose a label</option>
+            {ALL_CODES.map((id) => <option key={id} value={id}>{LABEL_META[id].name}</option>)}
+          </select>
+          <button className="mode-btn active" onClick={save}
+            disabled={saving || !code || !selected.length}>
+            {saving ? "Saving…" : `Label selected (${selected.length})`}
+          </button>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
 export default function LabelingStudio() {
+  const [review, setReview] = useState(null);
   const [recordings, setRecordings] = useState([]); // [{ filename, createdAt, size }]
   const [labels, setLabels] = useState({}); // { filename: <one of ALL_CODES> }
   const [suggestions, setSuggestions] = useState({}); // agent-predicted labels awaiting review (not training data)
@@ -529,6 +616,24 @@ export default function LabelingStudio() {
   const [coder, setCoder] = useState(loadCoder);
   const [hoverCode, setHoverCode] = useState(null); // label button under the pointer, for the definition panel
   const [notice, setNotice] = useState("");
+
+  function batchSaved(names, label, metaSaved) {
+    const updates = Object.fromEntries(names.map((name) => [name, label]));
+    setLabels((prev) => ({ ...prev, ...updates }));
+    setMeta((prev) => {
+      const next = { ...prev };
+      for (const name of names) next[name] = { ...next[name], coder };
+      return next;
+    });
+    setSuggestions((prev) => {
+      const next = { ...prev };
+      for (const name of names) delete next[name];
+      return next;
+    });
+    if (filter === "unlabeled") setIndex(0);
+    setReview(null);
+    setNotice(metaSaved ? `Labeled ${names.length} clips.` : "Labels saved, but metadata could not be saved.");
+  }
   // Playback. Held here, not on the <video>, because the element is
   // remounted per clip (key={filename}) and would reset to 1x every time.
   const [rate, setRate] = useState(1);
@@ -871,7 +976,7 @@ export default function LabelingStudio() {
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e) => {
-      if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+      if (review || e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
       const byKey = KEY_TO_LABEL[e.key];
       if (byKey) applyLabel(byKey);
       if (e.key === "ArrowRight" || e.key === "d")
@@ -889,7 +994,7 @@ export default function LabelingStudio() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [applyLabel, removeLabel, filtered.length, stepFrame, togglePlay, toggleUncertain]);
+  }, [review, applyLabel, removeLabel, filtered.length, stepFrame, togglePlay, toggleUncertain]);
 
   // ── Export labels.json ────────────────────────────────────────────────────
   const exportLabels = () => {
@@ -1065,6 +1170,21 @@ export default function LabelingStudio() {
                     : `${LABEL_META[f].short} (${counts[f]})`}
             </button>
           ))}
+        </div>
+      )}
+
+      {!reliabilityMode && (
+        <div className="review-bar">
+          <button className="mode-btn" disabled={!current || saving}
+            onClick={() => { videoRef.current?.pause(); setReview({ seed: current.filename }); }}>
+            Find similar clips
+          </button>
+          <button className="mode-btn" disabled={saving}
+            onClick={() => { videoRef.current?.pause(); setReview({ seed: null }); }}>
+            Review diverse clips
+          </button>
+          {review && <ClipReview seed={review.seed} coder={coder}
+            onClose={() => setReview(null)} onSaved={batchSaved} />}
         </div>
       )}
 
@@ -1449,6 +1569,40 @@ export default function LabelingStudio() {
         .mode-btn:hover { color: var(--accent); border-color: var(--accent-soft); }
         .mode-btn.active { color: var(--accent); border-color: var(--accent); background: var(--accent-glow); }
 
+        .review-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .clip-review {
+          width: min(960px, 94vw);
+          max-height: 88vh;
+          margin: auto;
+          background: var(--bg-card);
+          color: var(--text-primary);
+          border: 1px solid var(--border);
+          border-radius: var(--radius);
+          padding: 18px;
+          font-size: 13px;
+        }
+        .clip-review::backdrop { background: rgba(0,0,0,.7); }
+        .clip-review .review-bar {
+          position: sticky;
+          top: -18px;
+          z-index: 1;
+          background: var(--bg-card);
+          padding: 12px 0;
+          justify-content: space-between;
+        }
+        .clip-review .review-bar:last-child { bottom: -18px; top: auto; }
+        .clip-review p { margin: 12px 0; }
+        .clip-review [role="alert"] { color: var(--danger, #ef8282); }
+        .clip-review button:disabled { opacity: .5; cursor: default; }
+        .review-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+          gap: 16px;
+          margin: 16px 0;
+        }
+        .review-grid video { display: block; width: 100%; aspect-ratio: 16/9; background: black; }
+        .review-grid label { display: flex; gap: 6px; padding-top: 6px; font-size: 11px; overflow-wrap: anywhere; cursor: pointer; }
+        .review-grid input { accent-color: var(--accent); }
         .studio-notice {
           font-size: 12px;
           padding: 6px 10px;

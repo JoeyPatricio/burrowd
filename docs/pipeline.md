@@ -25,6 +25,32 @@ uv export --frozen --no-hashes --no-annotate --no-emit-project --output-file req
 uv export --frozen --no-hashes --no-annotate --no-emit-project --emit-index-url --group train --output-file requirements-train.txt
 ```
 
+## Visual search in Label Studio
+
+Build a private DINOv2 index from the recording pool on the training machine.
+This example excludes December 18 UTC and later. If `HOLDOUT_CUTOFF` is set
+locally, the earlier cutoff wins. When working from a copy, pass the Pi's
+cutoff or an earlier date. Keep prospective holdout footage off the training
+machine.
+
+```bash
+.venv-train/bin/python -m training.index_clips --before 2026-12-18
+```
+
+The first run downloads DINOv2 ViT-S/14 weights through timm. Each vector
+averages eight normalized frame embeddings and is normalized again for cosine
+search. Rebuilding reuses unchanged files by SHA-256 and removes clips absent
+from the current pool. Copy `server/models/cache/dinov2.npz` to the same
+private path on the server. The server needs NumPy and reads the index on
+each search. Keep the index out of Git.
+
+In the first pass, **Find similar clips** uses the current indexed clip as
+the reference. **Review diverse clips** starts near the center of the
+unlabeled pool, then picks clips least similar to those already selected.
+Both return up to 12 unlabeled clips. Review the videos and check only those
+that share one behavior code. A batch cannot overwrite a saved label or
+include a held-out clip. Blind re-coding has no search or batch controls.
+
 ## The order
 
 ```

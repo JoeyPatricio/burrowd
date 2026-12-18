@@ -26,6 +26,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import numpy as np
 from fastapi.testclient import TestClient
 
 from app import auth
@@ -221,12 +222,38 @@ def test_recode_never_touches_labels(client: TestClient) -> None:
         check("labels.json still byte-identical", (tmp / "labels.json").read_bytes() == before)
 
 
+def test_review_batch(client: TestClient) -> None:
+    """Search excludes the holdout and bulk review cannot overwrite an existing label."""
+    cut = labels_router.holdout.parse_cutoff("2026-09-05")
+    with sandbox() as tmp, logged_in(), patch.object(labels_router.holdout, "HOLDOUT_CUTOFF", cut), \
+            patch.object(labels_router, "INDEX", tmp / "index.npz"):
+        seed, near, far, other, held = CLIPS[:5]
+        np.savez(labels_router.INDEX, names=[seed, near, far, other, held],
+                 vectors=[[1., 0.], [.8, .6], [-1., 0.], [0., 1.], [1., 0.]])
+        client.post(f"/api/labels/{seed}", json={"label": "rearing"})
+        matches = client.get("/api/labels/review", params={"seed": seed}).json()["clips"]
+        check("neighbors in cosine order exclude labeled and held clips", matches == [near, other, far])
+        diverse = client.get("/api/labels/review").json()["clips"]
+        check("diverse review visits each eligible clip once", diverse == [other, far, near])
+        batch = {"label": "grooming", "coder": "joe"}
+        for blocked in (seed, held):
+            res = client.post("/api/labels/batch", json={**batch, "filenames": [near, blocked]})
+            check("invalid batch leaves all labels unchanged", res.status_code == 409 and
+                  read(tmp, "labels.json") == {seed: "rearing"})
+        res = client.post("/api/labels/batch", json={**batch, "filenames": [near, far]})
+        check("both clips labeled with provenance", res.json()["metaSaved"] and all(
+            read(tmp, "labels.meta.json")[name]["coder"] == "joe" for name in (near, far)))
+        check("only the unselected clip remains", client.get("/api/labels/review").json()["clips"] == [other])
+
+
 def test_auth_required(client: TestClient) -> None:
     """Every new route is behind the admin guard."""
     with sandbox():
         fn = CLIPS[0]
         for method, path, body in (
             ("POST", f"/api/labels/meta/{fn}", {"uncertain": True}),
+            ("GET", "/api/labels/review", None),
+            ("POST", "/api/labels/batch", {}),
             ("GET", "/api/labels/reliability", None),
             ("POST", "/api/labels/reliability/sample", {}),
             ("POST", f"/api/labels/reliability/{fn}", {"label": "feeding"}),
@@ -275,6 +302,7 @@ def main() -> None:
         (test_sample_is_deterministic, False),
         (test_sample_route, True),
         (test_recode_never_touches_labels, True),
+        (test_review_batch, True),
         (test_auth_required, True),
         (test_sidecars_are_backed_up, False),
     ):
