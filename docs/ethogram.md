@@ -1,4 +1,4 @@
-# Bunny Tracker ethogram (v2)
+# burrowd ethogram (v2)
 
 The coding manual for labeling clips. The seven states plus `out_of_view` are
 declared in `server/shared/labels.py` and `client/src/labels.js`. If a

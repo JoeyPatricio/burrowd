@@ -24,13 +24,13 @@
 #include "log.hpp"
 #include "server.hpp"
 
-namespace bunnycam {
+namespace burrowd {
 namespace {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
 
-// The binary lives at <repo>/agent/<build dir>/bunnycam-agent.
+// The binary lives at <repo>/agent/<build dir>/burrowd-agent.
 fs::path repo_root() { return fs::read_symlink("/proc/self/exe").parent_path() / ".." / ".."; }
 
 std::string_view trim(std::string_view s) {
@@ -175,7 +175,7 @@ public:
                  clips_client_) {}
 
     void boot() {
-        log("\U0001f407 BunnyCam Agent starting...");
+        log("\U0001f407 burrowd agent starting...");
         fs::create_directories(config_.seg_dir);
         client_.verify();
         log("✓ AGENT_TOKEN verified");
@@ -454,10 +454,10 @@ private:
 };
 
 }  // namespace
-}  // namespace bunnycam
+}  // namespace burrowd
 
 int main() {
-    using namespace bunnycam;
+    using namespace burrowd;
     // Block the shutdown signals before any thread exists, so every thread
     // inherits the mask and only sigwait below receives them.
     sigset_t signals;

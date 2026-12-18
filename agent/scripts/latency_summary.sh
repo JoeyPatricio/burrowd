@@ -3,7 +3,7 @@
 # from the reader finishing a raw frame to the decision returning (motion,
 # normalize, backbone, head, decision; uploads excluded).
 #
-#   journalctl -u bunnycam-agent --since "1 hour ago" | agent/scripts/latency_summary.sh
+#   journalctl -u burrowd-agent --since "1 hour ago" | agent/scripts/latency_summary.sh
 #   agent/scripts/latency_summary.sh < agent.log
 set -euo pipefail
 

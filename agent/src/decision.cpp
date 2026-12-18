@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace bunnycam {
+namespace burrowd {
 namespace {
 
 bool is_resting(std::size_t index) {
@@ -163,4 +163,4 @@ Decision DecisionLoop::decide(const Motion& motion, std::span<const std::uint8_t
     return d;
 }
 
-}  // namespace bunnycam
+}  // namespace burrowd

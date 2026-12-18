@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from shared.frames import get_duration, read_frame_single
 
-ROOT = Path(__file__).resolve().parent.parent.parent  # BunnyTracker/
+ROOT = Path(__file__).resolve().parent.parent.parent  # burrowd/
 RECORDINGS_DIR = ROOT / "data" / "recordings"
 FIXTURES_DIR = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 

@@ -20,7 +20,6 @@
 - Motion clips that wait for the segment containing the motion *
 - Server rejection of empty clip uploads
 - Motion-only notice on the public demo
-- Bunny Tracker name in agent logs and service names
 
 ## Water and room tracking
 

@@ -6,14 +6,14 @@
 #
 #   agent/scripts/fetch-onnxruntime.sh [dest]
 #
-# dest defaults to ~/.cache/bunnycam/onnxruntime-1.29.0, which is also
+# dest defaults to ~/.cache/burrowd/onnxruntime-1.29.0, which is also
 # CMake's default ONNXRUNTIME_ROOT. Needs curl and unzip.
 set -euo pipefail
 
 VERSION=1.29.0
 SHA256=4557021fec4da3924e2e12ff44b1cc50b176de0d2c5c7daa89ab11c208b3a454
 URL="https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$VERSION/microsoft.ml.onnxruntime.$VERSION.nupkg"
-DEST="${1:-$HOME/.cache/bunnycam/onnxruntime-$VERSION}"
+DEST="${1:-$HOME/.cache/burrowd/onnxruntime-$VERSION}"
 
 case "$(uname -m)" in
   x86_64) RID=linux-x64 ;;

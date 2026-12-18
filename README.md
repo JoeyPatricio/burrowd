@@ -1,6 +1,6 @@
-# Bunny Tracker
+# burrowd
 
-Bunny Tracker is a self-hosted rabbit monitor. Watch a private live stream,
+burrowd is a self-hosted rabbit monitor. Watch a private live stream,
 save clips when your rabbit moves, and label behaviors such as grooming or
 feeding. You choose which clips appear on the [public demo](https://bunny-tracker.app).
 

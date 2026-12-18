@@ -6,7 +6,7 @@
 #include "inference.hpp"
 #include "support.hpp"
 
-using namespace bunnycam;
+using namespace burrowd;
 using Catch::Matchers::WithinAbs;
 using nlohmann::json;
 

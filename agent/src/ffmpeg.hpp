@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace bunnycam {
+namespace burrowd {
 
 struct CaptureConfig {
     std::string ffmpeg_path;
@@ -67,4 +67,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace bunnycam
+}  // namespace burrowd

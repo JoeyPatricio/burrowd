@@ -75,7 +75,7 @@ export default function DemoView({ onLogin }) {
     <div className="demo">
       {/* Hero */}
       <section className="demo-hero">
-        <h1 className="demo-title">Bunny Tracker</h1>
+        <h1 className="demo-title">burrowd</h1>
         <p className="demo-tagline">
           A machine-learning pet monitor that watches rabbits and recognizes what
           they're doing (hopping, zoomies, grooming, rearing, feeding, resting) in

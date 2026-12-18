@@ -30,7 +30,7 @@ from shared.labels import ETHOGRAM_VERSION, LABELS
 from training.artifacts import MANIFEST_NAME, artifacts_in, sha256_file
 from training.model import EMBEDDING_DIM, TemporalHead, build_backbone
 
-ROOT = Path(__file__).resolve().parent.parent.parent  # BunnyTracker/
+ROOT = Path(__file__).resolve().parent.parent.parent  # burrowd/
 RECORDINGS_DIR = ROOT / "data" / "recordings"
 LABELS_JSON = ROOT / "data" / "labels.json"
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"

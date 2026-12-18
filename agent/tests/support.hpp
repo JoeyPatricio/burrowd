@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-namespace bunnycam::test {
+namespace burrowd::test {
 
-inline const std::filesystem::path kRepoDir = BUNNYCAM_REPO_DIR;
+inline const std::filesystem::path kRepoDir = BURROWD_REPO_DIR;
 inline const std::filesystem::path kFixtures = kRepoDir / "agent" / "tests" / "fixtures";
 inline const std::filesystem::path kModelsDir = kRepoDir / "server" / "models";
 inline const std::filesystem::path kMotionFrames =
@@ -84,4 +84,4 @@ inline NpyU8 read_npy_u8(const std::filesystem::path& path) {
     return out;
 }
 
-}  // namespace bunnycam::test
+}  // namespace burrowd::test

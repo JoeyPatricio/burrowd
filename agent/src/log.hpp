@@ -7,7 +7,7 @@
 #include <mutex>
 #include <string_view>
 
-namespace bunnycam {
+namespace burrowd {
 
 inline void log(std::string_view message) {
     static std::mutex mu;
@@ -20,4 +20,4 @@ inline void log(std::string_view message) {
     std::cout << stamp << ' ' << message << std::endl;
 }
 
-}  // namespace bunnycam
+}  // namespace burrowd

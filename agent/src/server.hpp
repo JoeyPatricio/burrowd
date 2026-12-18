@@ -13,7 +13,7 @@
 
 #include "decision.hpp"
 
-namespace bunnycam {
+namespace burrowd {
 
 struct HttpResponse {
     int status = 0;
@@ -99,4 +99,4 @@ private:
     std::mutex drain_mu_;
 };
 
-}  // namespace bunnycam
+}  // namespace burrowd

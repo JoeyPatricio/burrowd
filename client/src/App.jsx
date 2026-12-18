@@ -129,7 +129,7 @@ export default function App() {
       {/* Header */}
       <header className="app-header">
         <div className="header-logo">
-          <span className="logo-text">Bunny Tracker</span>
+          <span className="logo-text">burrowd</span>
         </div>
 
         <nav className="header-tabs">

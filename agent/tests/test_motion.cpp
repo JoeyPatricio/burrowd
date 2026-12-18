@@ -4,7 +4,7 @@
 #include "motion.hpp"
 #include "support.hpp"
 
-using namespace bunnycam;
+using namespace burrowd;
 
 TEST_CASE("motion matches Python fixtures across the continuous stream", "[motion]") {
     const auto frames = test::read_npy_u8(test::kMotionFrames);

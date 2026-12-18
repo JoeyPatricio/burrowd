@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start the FastAPI server (on the runtime venv, server/.venv) and the capture
-# agent (agent/build/bunnycam-agent), the same two processes the Pi's systemd
+# agent (agent/build/burrowd-agent), the same two processes the Pi's systemd
 # units run. Ctrl+C stops both.
 #
 #   ./run.sh          server + agent   (dashboard on http://localhost:3001)
@@ -15,7 +15,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$ROOT/server"
 PYTHON="$SERVER_DIR/.venv/bin/python"
-AGENT="$ROOT/agent/build/bunnycam-agent"
+AGENT="$ROOT/agent/build/burrowd-agent"
 PORT="${PY_PORT:-3001}"
 LOGS="$ROOT/logs"
 WHAT="${1:-all}"
@@ -60,7 +60,7 @@ start() {
 
 if [ "$WHAT" = all ] || [ "$WHAT" = server ]; then
   if (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
-    echo "Port $PORT is already in use — is Bunny Tracker already running?" >&2
+    echo "Port $PORT is already in use. Is burrowd already running?" >&2
     exit 1
   fi
   start server "$PYTHON" -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT"

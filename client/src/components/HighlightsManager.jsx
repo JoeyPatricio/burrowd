@@ -59,8 +59,7 @@ export default function HighlightsManager() {
         <div>
           <div className="hl-title">Homepage Highlights</div>
           <p className="hl-sub">
-            Choose which clips appear on your public front page
-            (<a href="/" target="_blank" rel="noreferrer">bunny-tracker.app</a>).
+            Choose which clips appear on your <a href="/" target="_blank" rel="noreferrer">public front page</a>.
             Clips are hidden by default. Select Show to make a clip public,
             or Hide to remove it from the public page.
           </p>

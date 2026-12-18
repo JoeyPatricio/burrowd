@@ -5,7 +5,7 @@
 # Run it before a training run.
 #
 #   deploy/pi/pull-data.sh user@host
-#   BUNNYCAM_PI=user@host deploy/pi/pull-data.sh
+#   BURROWD_PI=user@host deploy/pi/pull-data.sh
 #
 # One way, Pi to here. The Pi is where labelling happens, so its labels.json
 # replaces the local one. Nothing is deleted here: a clip removed or pruned on
@@ -15,12 +15,12 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PI="${1:-${BUNNYCAM_PI:-}}"
+PI="${1:-${BURROWD_PI:-}}"
 if [ -z "$PI" ]; then
-  echo "Usage: $0 user@host   (or set BUNNYCAM_PI=user@host)" >&2
+  echo "Usage: $0 user@host   (or set BURROWD_PI=user@host)" >&2
   exit 2
 fi
-REMOTE_DATA="/opt/bunny-tracker/data/"
+REMOTE_DATA="/opt/burrowd/data/"
 
 if ! command -v rsync >/dev/null; then
   echo "rsync is not installed on this machine." >&2
@@ -28,7 +28,7 @@ if ! command -v rsync >/dev/null; then
 fi
 
 # -rlt, not -a: keep modification times (some capture-time fallbacks read a
-# recording's mtime), but not the bunnycam owner or the Pi's modes.
+# recording's mtime), but not the burrowd owner or the Pi's modes.
 rsync -rlt --human-readable --info=stats1,progress2 \
   --exclude '/.env' --exclude '/sessions.json*' \
   --exclude '/tmp/' --exclude '/agent/segments/' \

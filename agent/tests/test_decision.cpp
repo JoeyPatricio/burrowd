@@ -8,7 +8,7 @@
 #include "support.hpp"
 
 namespace {
-using namespace bunnycam;
+using namespace burrowd;
 using nlohmann::json;
 
 class ScriptedPredictor : public FramePredictor {
@@ -54,7 +54,7 @@ ClippingConfig read_config(const json& j) {
 }
 
 TEST_CASE("DecisionLoop replays every Python golden operation", "[decision][golden]") {
-    std::ifstream input(bunnycam::test::kFixtures / "decisions.jsonl");
+    std::ifstream input(burrowd::test::kFixtures / "decisions.jsonl");
     REQUIRE(input.is_open());
     std::unique_ptr<ScriptedPredictor> predictor;
     std::unique_ptr<DecisionLoop> loop;
@@ -90,8 +90,7 @@ TEST_CASE("DecisionLoop replays every Python golden operation", "[decision][gold
                 }
                 const auto& m = record.at("motion");
                 const Motion motion{m.at("level"), m.at("hotCells"), m.at("lighting")};
-                const auto actual =
-                    bunnycam::to_json(loop->decide(motion, frame, record.at("now")));
+                const auto actual = burrowd::to_json(loop->decide(motion, frame, record.at("now")));
                 REQUIRE(actual == record.at("expect"));
             } else {
                 FAIL("unknown operation: " << op);

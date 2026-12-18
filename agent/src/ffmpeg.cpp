@@ -25,7 +25,7 @@
 
 extern char** environ;
 
-namespace bunnycam {
+namespace burrowd {
 namespace {
 
 // Recorded segments run at a constant 15fps against real timestamps.
@@ -538,4 +538,4 @@ void FfmpegCapture::stop_and_wait() {
 
 std::uint64_t FfmpegCapture::frames_dropped() const { return impl_->frames_dropped; }
 
-}  // namespace bunnycam
+}  // namespace burrowd

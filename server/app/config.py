@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 APP_DIR = Path(__file__).resolve().parent
 SERVER_DIR = APP_DIR.parent
-ROOT_DIR = SERVER_DIR.parent  # BunnyTracker/
+ROOT_DIR = SERVER_DIR.parent  # burrowd/
 DATA_DIR = ROOT_DIR / "data"            # ../data, runtime data and .env
 CLIENT_DIST_DIR = ROOT_DIR / "client" / "dist"
 

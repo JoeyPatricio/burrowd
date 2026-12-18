@@ -2,15 +2,15 @@
 
 Installs the server, capture agent, and Cloudflare tunnel on a Raspberry Pi 5
 running 64-bit Raspberry Pi OS Lite. A separate workstation builds the web app,
-keeps the clip archive, and trains. The units assume a `bunnycam` system user
-and a checkout at `/opt/bunny-tracker`.
+keeps the clip archive, and trains. The units assume a `burrowd` system user
+and a checkout at `/opt/burrowd`.
 
 | File | Installed as |
 |---|---|
-| `bunnycam-*.service` | `/etc/systemd/system/` |
-| `bunnycam.env` | read in place by the server and agent units |
-| `bunnycam.tmpfiles` | `/etc/tmpfiles.d/bunnycam.conf` |
-| `journald-bunnycam.conf` | `/etc/systemd/journald.conf.d/bunnycam.conf` |
+| `burrowd-*.service` | `/etc/systemd/system/` |
+| `burrowd.env` | read in place by the server and agent units |
+| `burrowd.tmpfiles` | `/etc/tmpfiles.d/burrowd.conf` |
+| `journald-burrowd.conf` | `/etc/systemd/journald.conf.d/burrowd.conf` |
 | `cloudflared-config.example.yml` | `/etc/cloudflared/config.yml`, edited |
 | `model_bundle.py` | run on the workstation and the Pi |
 | `pull-data.sh` | run on the workstation |
@@ -26,10 +26,10 @@ the imager, and give the Pi a DHCP reservation.
 ```bash
 uname -m    # must print aarch64
 sudo apt update && sudo apt install -y ffmpeg git curl v4l-utils rsync
-sudo useradd --system --create-home --home-dir /var/lib/bunnycam \
-    --user-group --shell /usr/sbin/nologin --groups video bunnycam
-sudo git clone https://github.com/JoeyPatricio/Bunny-Tracker.git /opt/bunny-tracker
-sudo chown -R bunnycam:bunnycam /opt/bunny-tracker
+sudo useradd --system --create-home --home-dir /var/lib/burrowd \
+    --user-group --shell /usr/sbin/nologin --groups video burrowd
+sudo git clone https://github.com/JoeyPatricio/Bunny-Tracker.git /opt/burrowd
+sudo chown -R burrowd:burrowd /opt/burrowd
 ```
 
 Install cloudflared from Cloudflare's package repository:
@@ -46,22 +46,22 @@ sudo apt update && sudo apt install -y cloudflared
 Use uv's Python, not the OS `python3`, because the lock has no cp311 wheels.
 
 ```bash
-sudo -u bunnycam -H sh -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
-cd /opt/bunny-tracker/server
-sudo -u bunnycam -H /var/lib/bunnycam/.local/bin/uv sync --frozen --python 3.14
-sudo -u bunnycam .venv/bin/python -c "import onnxruntime; print(onnxruntime.get_available_providers())"
+sudo -u burrowd -H sh -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+cd /opt/burrowd/server
+sudo -u burrowd -H /var/lib/burrowd/.local/bin/uv sync --frozen --python 3.14
+sudo -u burrowd .venv/bin/python -c "import onnxruntime; print(onnxruntime.get_available_providers())"
 ```
 
 The last line must list `CPUExecutionProvider`. Don't delete
-`/var/lib/bunnycam/.local/share/uv/python/`, since the venv links to it.
+`/var/lib/burrowd/.local/share/uv/python/`, since the venv links to it.
 
 ```bash
 sudo apt install -y cmake g++ libssl-dev nlohmann-json3-dev catch2 unzip
-cd /opt/bunny-tracker/agent
-sudo -u bunnycam -H scripts/fetch-onnxruntime.sh
-sudo -u bunnycam -H cmake --preset default
-sudo -u bunnycam -H cmake --build --preset default -j4
-sudo -u bunnycam -H ctest --preset default
+cd /opt/burrowd/agent
+sudo -u burrowd -H scripts/fetch-onnxruntime.sh
+sudo -u burrowd -H cmake --preset default
+sudo -u burrowd -H cmake --build --preset default -j4
+sudo -u burrowd -H ctest --preset default
 ```
 
 Every test must pass.
@@ -86,17 +86,17 @@ Don't point an IR camera through glass or clear plastic.
 ## 4. System configuration
 
 ```bash
-cd /opt/bunny-tracker
-sudo cp deploy/pi/bunnycam.tmpfiles /etc/tmpfiles.d/bunnycam.conf
-sudo systemd-tmpfiles --create /etc/tmpfiles.d/bunnycam.conf
+cd /opt/burrowd
+sudo cp deploy/pi/burrowd.tmpfiles /etc/tmpfiles.d/burrowd.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/burrowd.conf
 sudo mkdir -p /etc/systemd/journald.conf.d
-sudo cp deploy/pi/journald-bunnycam.conf /etc/systemd/journald.conf.d/bunnycam.conf
+sudo cp deploy/pi/journald-burrowd.conf /etc/systemd/journald.conf.d/burrowd.conf
 sudo systemctl restart systemd-journald
-sudo cp deploy/pi/bunnycam-*.service /etc/systemd/system/
+sudo cp deploy/pi/burrowd-*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 ```
 
-Segments go to tmpfs at `/run/bunnycam/segments`, about 80 MB for the 10
+Segments go to tmpfs at `/run/burrowd/segments`, about 80 MB for the 10
 minutes the agent keeps. The journald drop-in caps the whole system journal at
 200 MB and one month. Don't use `run.sh` on the Pi.
 
@@ -115,10 +115,10 @@ scp data.tgz client-dist.tgz <user>@<pi>:~/
 On the Pi:
 
 ```bash
-cd /opt/bunny-tracker
-sudo tar --no-same-owner -xzf ~/data.tgz -C /opt/bunny-tracker
-sudo tar --no-same-owner -xzf ~/client-dist.tgz -C /opt/bunny-tracker
-sudo chown -R bunnycam:bunnycam data client/dist
+cd /opt/burrowd
+sudo tar --no-same-owner -xzf ~/data.tgz -C /opt/burrowd
+sudo tar --no-same-owner -xzf ~/client-dist.tgz -C /opt/burrowd
+sudo chown -R burrowd:burrowd data client/dist
 rm ~/data.tgz ~/client-dist.tgz
 sudo ls -l --time-style=full-iso data/recordings | head
 ```
@@ -129,16 +129,16 @@ a clip's mtime. Without `client/dist` every page is a 500.
 Write `data/.env` from the template in the top-level README:
 
 ```bash
-sudo install -o bunnycam -g bunnycam -m 600 /dev/null data/.env
+sudo install -o burrowd -g burrowd -m 600 /dev/null data/.env
 sudoedit data/.env
 ```
 
 Leave out `PY_PORT`, `AGENT_SERVER_URL`, `FFMPEG_PATH`, and
-`AGENT_SEGMENT_DIR`, which `bunnycam.env` sets. python-dotenv skips lines it
+`AGENT_SEGMENT_DIR`, which `burrowd.env` sets. python-dotenv skips lines it
 can't parse, so check the file. This prints lengths, not values:
 
 ```bash
-sudo -u bunnycam server/.venv/bin/python -c "from dotenv import dotenv_values as d; print({k: (len(v) if v else repr(v)) for k, v in d('data/.env').items()})"
+sudo -u burrowd server/.venv/bin/python -c "from dotenv import dotenv_values as d; print({k: (len(v) if v else repr(v)) for k, v in d('data/.env').items()})"
 ```
 
 ## 6. Move a promoted model
@@ -153,14 +153,14 @@ scp model-bundle.tar.gz <user>@<pi>:~/
 On the Pi:
 
 ```bash
-cd /opt/bunny-tracker
-sudo systemctl stop bunnycam-agent
+cd /opt/burrowd
+sudo systemctl stop burrowd-agent
 sudo tar --no-same-owner -xzf ~/model-bundle.tar.gz -C server/models
-sudo chown -R bunnycam:bunnycam server/models
-sudo -u bunnycam server/.venv/bin/python deploy/pi/model_bundle.py verify server/models \
-    && sudo systemctl start bunnycam-agent
+sudo chown -R burrowd:burrowd server/models
+sudo -u burrowd server/.venv/bin/python deploy/pi/model_bundle.py verify server/models \
+    && sudo systemctl start burrowd-agent
 rm ~/model-bundle.tar.gz
-journalctl -u bunnycam-agent -n 20    # expect "Models ready"
+journalctl -u burrowd-agent -n 20    # expect "Models ready"
 ```
 
 If `verify` fails, copy the bundle again before starting the agent.
@@ -168,8 +168,8 @@ If `verify` fails, copy the bundle again before starting the agent.
 ## 7. Start the server and agent
 
 ```bash
-sudo systemctl enable --now bunnycam-server bunnycam-agent
-journalctl -u bunnycam-agent -f
+sudo systemctl enable --now burrowd-server burrowd-agent
+journalctl -u burrowd-agent -f
 ```
 
 The agent restarts every 5 seconds until the server and camera are ready, so
@@ -183,37 +183,37 @@ one, as your login user on the Pi:
 
 ```bash
 cloudflared tunnel login
-cloudflared tunnel create bunnycam-pi
-cloudflared tunnel route dns --overwrite-dns bunnycam-pi <your-domain>
+cloudflared tunnel create burrowd-pi
+cloudflared tunnel route dns --overwrite-dns burrowd-pi <your-domain>
 ```
 
 Install the credentials and config:
 
 ```bash
-sudo install -d -o root -g bunnycam -m 750 /etc/cloudflared
-sudo install -o root -g bunnycam -m 640 ~/<path>/<tunnel-id>.json /etc/cloudflared/
+sudo install -d -o root -g burrowd -m 750 /etc/cloudflared
+sudo install -o root -g burrowd -m 640 ~/<path>/<tunnel-id>.json /etc/cloudflared/
 sed -e 's/<TUNNEL-ID>/<tunnel-id>/g' -e 's/<your-domain>/<domain>/' deploy/pi/cloudflared-config.example.yml | sudo tee /etc/cloudflared/config.yml >/dev/null
-sudo chown root:bunnycam /etc/cloudflared/config.yml && sudo chmod 640 /etc/cloudflared/config.yml
+sudo chown root:burrowd /etc/cloudflared/config.yml && sudo chmod 640 /etc/cloudflared/config.yml
 ```
 
 Point every ingress `service` at `http://127.0.0.1:3001`, not `localhost`.
 Stop any other connector for the same tunnel, then:
 
 ```bash
-sudo systemctl enable --now bunnycam-tunnel
-systemctl --no-pager status bunnycam-tunnel    # expect "Registered tunnel connection"
+sudo systemctl enable --now burrowd-tunnel
+systemctl --no-pager status burrowd-tunnel    # expect "Registered tunnel connection"
 ```
 
 A Cloudflare 530 means the tunnel has no connector.
 
 ## 9. Optional LAN access
 
-Run `sudo systemctl edit bunnycam-server` and add:
+Run `sudo systemctl edit burrowd-server` and add:
 
 ```ini
 [Service]
 ExecStart=
-ExecStart=/opt/bunny-tracker/server/.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 3001 --proxy-headers --forwarded-allow-ips=127.0.0.1,::1
+ExecStart=/opt/burrowd/server/.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 3001 --proxy-headers --forwarded-allow-ips=127.0.0.1,::1
 ```
 
 Keep `--forwarded-allow-ips` at loopback so LAN clients can't spoof their
@@ -223,26 +223,26 @@ address to the login rate limiter.
 
 ```bash
 sudo reboot
-systemctl --no-pager is-active bunnycam-server bunnycam-agent bunnycam-tunnel
-sudo ls /run/bunnycam/segments
+systemctl --no-pager is-active burrowd-server burrowd-agent burrowd-tunnel
+sudo ls /run/burrowd/segments
 vcgencmd measure_temp
-df -h /opt/bunny-tracker
+df -h /opt/burrowd
 ```
 
 ## 11. Updating the Pi
 
 ```bash
-cd /opt/bunny-tracker
-sudo -u bunnycam git pull
+cd /opt/burrowd
+sudo -u burrowd git pull
 ```
 
 Then, depending on what changed:
 
 - `server/uv.lock`: rerun the `uv sync` line from step 2.
 - `deploy/pi/*.service`: copy the units again and run `sudo systemctl daemon-reload`.
-- `server/`: `sudo systemctl restart bunnycam-server`.
+- `server/`: `sudo systemctl restart burrowd-server`.
 - `agent/`: rerun the build and `ctest` lines from step 2, then
-  `sudo systemctl restart bunnycam-agent`.
+  `sudo systemctl restart burrowd-agent`.
 - `client/`: rebuild `client/dist` on the workstation and copy it over as in
   step 5. No restart needed.
 
@@ -251,7 +251,7 @@ Then, depending on what changed:
 Before a training run, from the repo root on the workstation:
 
 ```bash
-deploy/pi/pull-data.sh <user>@<pi>     # or set BUNNYCAM_PI=<user>@<pi>
+deploy/pi/pull-data.sh <user>@<pi>     # or set BURROWD_PI=<user>@<pi>
 ```
 
 It copies the Pi's `data/` one way, keeping mtimes. The Pi's labels replace

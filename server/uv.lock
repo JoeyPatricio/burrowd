@@ -74,7 +74,7 @@ wheels = [
 ]
 
 [[package]]
-name = "bunny-tracker"
+name = "burrowd"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

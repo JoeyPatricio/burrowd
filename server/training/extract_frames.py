@@ -49,7 +49,7 @@ from training.dataset import TRAIN_FRAMES, WINDOW
 from training.model import BACKBONE_NAME, build_backbone
 from training.splits import group_key
 
-ROOT = Path(__file__).resolve().parent.parent.parent  # BunnyTracker/
+ROOT = Path(__file__).resolve().parent.parent.parent  # burrowd/
 RECORDINGS_DIR = ROOT / "data" / "recordings"
 LABELS_JSON = ROOT / "data" / "labels.json"
 

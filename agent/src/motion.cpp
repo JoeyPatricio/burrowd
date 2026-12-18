@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace bunnycam {
+namespace burrowd {
 
 Motion MotionDetector::motion_level(std::span<const std::uint8_t> frame) {
     constexpr int pool = kFrameSide / kPooledSide;
@@ -63,4 +63,4 @@ Motion MotionDetector::motion_level(std::span<const std::uint8_t> frame) {
     return {level, hot_cells, lighting};
 }
 
-}  // namespace bunnycam
+}  // namespace burrowd

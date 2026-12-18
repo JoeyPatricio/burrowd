@@ -14,7 +14,7 @@
 #include "inference.hpp"
 #include "motion.hpp"
 
-namespace bunnycam {
+namespace burrowd {
 
 struct DecisionParams {
     int embed_window = 8;
@@ -106,4 +106,4 @@ private:
     double last_capture_at_ = 0.0;
 };
 
-}  // namespace bunnycam
+}  // namespace burrowd

@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace bunnycam {
+namespace burrowd {
 
 // Model classes in output-axis order. Mirrors server/shared/labels.py LABELS;
 // tests/test_labels.cpp fails if the two drift.
@@ -69,4 +69,4 @@ private:
 
 std::vector<float> softmax(std::span<const float> logits);
 
-}  // namespace bunnycam
+}  // namespace burrowd

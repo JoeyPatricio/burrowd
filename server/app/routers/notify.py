@@ -71,11 +71,11 @@ async def alert_gate(label: str | None) -> dict:
 def _send_email_sync(label: str, confidence: float | None, clip_path) -> None:
     phrase = LABEL_PHRASE.get(label, label)
     conf_str = f" ({confidence}% confidence)" if confidence else ""
-    subject = f"\U0001F407 BunnyCam Alert: bunny is {phrase}"
-    text = f"Your bunny is {phrase}{conf_str}!\n\nBunnyCam detected this at {time.strftime('%I:%M:%S %p')}."
+    subject = f"\U0001F407 burrowd alert: bunny is {phrase}"
+    text = f"Your bunny is {phrase}{conf_str}!\n\nburrowd detected this at {time.strftime('%I:%M:%S %p')}."
 
     msg = EmailMessage()
-    msg["From"] = f'"BunnyCam \U0001F407" <{EMAIL_USER}>'
+    msg["From"] = f'"burrowd \U0001F407" <{EMAIL_USER}>'
     msg["To"] = NOTIFY_TO
     msg["Subject"] = subject
     msg.set_content(text)

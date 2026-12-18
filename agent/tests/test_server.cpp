@@ -13,7 +13,7 @@
 #include "server.hpp"
 #include "support.hpp"
 
-using namespace bunnycam;
+using namespace burrowd;
 using nlohmann::json;
 namespace {
 struct Stub {

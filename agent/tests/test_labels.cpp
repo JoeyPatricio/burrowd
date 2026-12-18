@@ -4,7 +4,7 @@
 #include "inference.hpp"
 #include "support.hpp"
 
-using namespace bunnycam;
+using namespace burrowd;
 
 // kLabels is a copy of server/shared/labels.py LABELS. Fail on drift.
 TEST_CASE("kLabels matches shared/labels.py") {

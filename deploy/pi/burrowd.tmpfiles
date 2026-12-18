@@ -1,0 +1,4 @@
+# Install as /etc/tmpfiles.d/burrowd.conf. /run is tmpfs, so these are
+# recreated empty on every boot.
+d /run/burrowd          0750 burrowd burrowd -
+d /run/burrowd/segments 0750 burrowd burrowd -

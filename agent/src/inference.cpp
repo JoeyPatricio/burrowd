@@ -12,7 +12,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace bunnycam {
+namespace burrowd {
 
 namespace {
 
@@ -23,7 +23,7 @@ constexpr std::array<float, 3> kStd = {0.229f, 0.224f, 0.225f};
 
 // ORT allows one Env per process. Sessions from every predictor share it.
 Ort::Env& ort_env() {
-    static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "bunnycam");
+    static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "burrowd");
     return env;
 }
 
@@ -178,4 +178,4 @@ std::vector<float> softmax(std::span<const float> logits) {
     return out;
 }
 
-}  // namespace bunnycam
+}  // namespace burrowd

@@ -13,7 +13,7 @@
 
 #include "log.hpp"
 
-namespace bunnycam {
+namespace burrowd {
 
 namespace {
 
@@ -298,4 +298,4 @@ bool Clips::has_pending() const {
     std::lock_guard lock(mu_);
     return !pending_.empty();
 }
-}  // namespace bunnycam
+}  // namespace burrowd

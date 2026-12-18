@@ -20,9 +20,9 @@
 namespace {
 
 using namespace std::chrono_literals;
-using bunnycam::CaptureConfig;
-using bunnycam::CaptureTiming;
-using bunnycam::FfmpegCapture;
+using burrowd::CaptureConfig;
+using burrowd::CaptureTiming;
+using burrowd::FfmpegCapture;
 using Clock = FfmpegCapture::Clock;
 namespace fs = std::filesystem;
 
@@ -30,7 +30,7 @@ struct TempDir {
     fs::path path;
     TempDir() {
         static int count = 0;
-        path = fs::temp_directory_path() / std::format("bunnycam-ffmpeg-{}-{}", getpid(), count++);
+        path = fs::temp_directory_path() / std::format("burrowd-ffmpeg-{}-{}", getpid(), count++);
         fs::create_directories(path);
     }
     ~TempDir() { fs::remove_all(path); }
@@ -40,7 +40,7 @@ struct TempDir {
 // path and seg_dir matter.
 CaptureConfig fake_config(const char* script, const fs::path& seg_dir) {
     CaptureConfig config;
-    config.ffmpeg_path = (bunnycam::test::kRepoDir / "agent/tests/fake_ffmpeg" / script).string();
+    config.ffmpeg_path = (burrowd::test::kRepoDir / "agent/tests/fake_ffmpeg" / script).string();
     config.camera_format = "lavfi";
     config.camera_input = "unused";
     config.seg_dir = seg_dir;
@@ -100,7 +100,7 @@ const CaptureTiming kFast{.restart_delay = 300ms, .stop_timeout = 2s};
 }  // namespace
 
 TEST_CASE("build_args matches the Python golden for every config") {
-    const auto cases = bunnycam::test::read_json(bunnycam::test::kFixtures / "ffmpeg_args.json");
+    const auto cases = burrowd::test::read_json(burrowd::test::kFixtures / "ffmpeg_args.json");
     REQUIRE(cases.size() == 4);
     for (const auto& c : cases) {
         INFO(c["name"].get<std::string>());
@@ -113,7 +113,7 @@ TEST_CASE("build_args matches the Python golden for every config") {
         config.frame_interval = c["frame_interval"];
         config.segment_secs = c["segment_secs"];
         config.seg_dir = c["segment_dir"].get<std::string>();
-        CHECK(bunnycam::build_args(config) == c["args"].get<std::vector<std::string>>());
+        CHECK(burrowd::build_args(config) == c["args"].get<std::vector<std::string>>());
     }
 }
 
@@ -140,7 +140,7 @@ TEST_CASE("a slow handler does not stall the reader") {
     CHECK(seen.frames.size() < 20);
     CHECK(capture.frames_dropped() + seen.frames.size() == 20);
     CHECK(seen.frames.back() == 20);
-    for (auto size : seen.frame_sizes) CHECK(size == bunnycam::kFrameBytes);
+    for (auto size : seen.frame_sizes) CHECK(size == burrowd::kFrameBytes);
 }
 
 TEST_CASE("a handler exception does not kill the consumer") {
@@ -368,7 +368,7 @@ TEST_CASE("real ffmpeg delivers raw frames and JPEGs") {
     CHECK(eventually([&] { return seen.frame_count() >= 2 && seen.jpeg_count() >= 5; }, 6s));
     capture.stop_and_wait();
     CHECK(no_children());
-    for (auto size : seen.frame_sizes) CHECK(size == bunnycam::kFrameBytes);
+    for (auto size : seen.frame_sizes) CHECK(size == burrowd::kFrameBytes);
     for (const auto& jpeg : seen.jpegs) {
         CHECK(jpeg.starts_with("\xFF\xD8"));
         CHECK(jpeg.ends_with("\xFF\xD9"));
@@ -418,7 +418,7 @@ TEST_CASE("stderr with no newline is logged in 4 KiB pieces") {
 
     auto logged_runs = [&] {
         std::vector<std::size_t> runs;
-        std::istringstream lines(bunnycam::test::read_file(out_path));
+        std::istringstream lines(burrowd::test::read_file(out_path));
         for (std::string line; std::getline(lines, line);) {
             const auto at = line.find("ffmpeg: x");
             if (at != std::string::npos) runs.push_back(line.size() - at - 8);

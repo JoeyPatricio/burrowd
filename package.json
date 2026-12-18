@@ -1,7 +1,7 @@
 {
-  "name": "bunnycam",
+  "name": "burrowd",
   "version": "1.0.0",
-  "description": "Local petcam for your bunny rabbits 🐇",
+  "description": "Self-hosted rabbit monitor",
   "license": "MIT",
   "private": true,
   "scripts": {

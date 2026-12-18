@@ -157,6 +157,6 @@ async def on_startup():
             directory.mkdir(parents=True, exist_ok=True)
         except OSError as err:
             print(f"startup: could not create {directory}: {err}")
-    print(f"BunnyCam Python server running at http://localhost:{PORT}")
+    print(f"burrowd server running at http://localhost:{PORT}")
     print(holdout.describe_cutoff())
     _backup_task = start_label_backups()

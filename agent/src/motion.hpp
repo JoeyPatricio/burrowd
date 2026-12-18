@@ -9,7 +9,7 @@
 #include <optional>
 #include <span>
 
-namespace bunnycam {
+namespace burrowd {
 
 inline constexpr int kFrameSide = 224;
 inline constexpr std::size_t kFrameBytes = kFrameSide * kFrameSide * 3;  // RGB24
@@ -31,4 +31,4 @@ private:
     std::optional<std::array<float, kPooledSide * kPooledSide>> prev_;
 };
 
-}  // namespace bunnycam
+}  // namespace burrowd

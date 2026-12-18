@@ -1,6 +1,6 @@
 # Capture agent
 
-`bunnycam-agent` reads the camera through one ffmpeg process, runs motion
+`burrowd-agent` reads the camera through one ffmpeg process, runs motion
 detection and the promoted ONNX model on sampled frames, and sends the live
 view, predictions, clips, and alerts to the server. It reads `data/.env` and
 `server/models/`. Linux only (`CAMERA_FORMAT` is `v4l2` or `lavfi`).
@@ -25,7 +25,7 @@ Packages: `cmake g++ libssl-dev nlohmann-json3-dev catch2 unzip` on Debian
 
 ```bash
 cd agent
-scripts/fetch-onnxruntime.sh          # ONNX Runtime 1.29.0 into ~/.cache/bunnycam/
+scripts/fetch-onnxruntime.sh          # ONNX Runtime 1.29.0 into ~/.cache/burrowd/
 cmake --preset default && cmake --build --preset default -j && ctest --preset default
 ```
 
@@ -39,5 +39,5 @@ Each frame log line carries `t=<ms>`, from a whole raw frame to the decision.
 Without a promoted model that's motion alone.
 
 ```bash
-journalctl -u bunnycam-agent --since "1 hour ago" | agent/scripts/latency_summary.sh
+journalctl -u burrowd-agent --since "1 hour ago" | agent/scripts/latency_summary.sh
 ```
