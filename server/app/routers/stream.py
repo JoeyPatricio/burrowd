@@ -9,6 +9,7 @@ from onnxruntime.capi import onnxruntime_pybind11_state as ort_errors
 
 from app.auth import is_authed
 from app.config import MODELS_ONNX_DIR
+from app.lib.camera_health import CameraHealth, frame_edges
 from app.rate_limit import public_limiter
 from inference.detector import RabbitDetector
 
@@ -18,6 +19,7 @@ router = APIRouter()
 # route's in-process globals — reset on restart, single-process only).
 latest_frame: bytes | None = None
 latest_at: float = 0
+health = CameraHealth()
 DETECTOR_PATH = MODELS_ONNX_DIR / "rabbit.onnx"
 detector: RabbitDetector | None = None
 detector_failed = False
@@ -77,8 +79,16 @@ async def push_frame(request: Request):
     # Re-check after reading: content-length is absent on a chunked upload.
     if len(body) > MAX_FRAME_BYTES:
         return JSONResponse(status_code=413, content={"error": "Frame too large"})
+    now = time.time()
+    if body != latest_frame or now - latest_at >= 10:
+        health.changed_at = now
     latest_frame = body
-    latest_at = time.time()
+    latest_at = now
+    if health.sampled_at is None or now - health.sampled_at >= 1:
+        health.sampled_at = now
+        edges = await asyncio.to_thread(frame_edges, body)
+        if health.sampled_at == now:
+            health.observe(edges)
     return {"ok": True}
 
 
@@ -86,8 +96,19 @@ async def push_frame(request: Request):
 @public_limiter.limit("120/minute")
 async def stream_status(request: Request):
     """Public: is the agent streaming right now? Rate-limited (120/min)."""
-    return {"live": bool(latest_frame) and (time.time() - latest_at) < 10,
-            "detector": is_authed(request) and not detector_failed and DETECTOR_PATH.is_file()}
+    now = time.time()
+    live = bool(latest_frame) and now - latest_at < 10
+    private = is_authed(request)
+    result = {"live": live, "detector": private and not detector_failed and DETECTOR_PATH.is_file()}
+    if private and live:
+        result["health"] = health.status(now)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/reference")
+async def reset_reference():
+    health.reset_reference()
+    return {"ok": True}
 
 
 @router.get("/live")

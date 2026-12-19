@@ -176,6 +176,24 @@ the matching JPEG at up to five frames per second while someone watches.
 The original stream, saved clips and behavior alerts are independent of this
 preview. Remove the detector and restart FastAPI to disable the option.
 
+### Check camera health
+
+The private camera page shows **Detail**, the mean edge strength in a
+160 × 90 grayscale frame sampled once a second. Compare readings at the
+same angle and lighting. A score below 5 can indicate glare, darkness,
+blur or a blocked lens. During the December 19 review, clear infrared
+frames scored around 14 to 16 and the hazy frames around 4.
+
+The server compares edge positions against the first frame scoring at
+least 10 after startup or reset. Three consecutive large changes trigger
+a warning. A person blocking the view can also trigger it. Check the lens
+and framing, then choose **Use current view** to learn a new reference.
+Recheck saved zones after moving the camera. Small shifts can go unnoticed.
+
+Ten seconds of byte-identical JPEGs trigger a frozen-frame warning. Ten
+seconds without a frame means offline. These checks run in memory and do
+not change recording, behavior predictions or alert settings.
+
 ### Compare preview detectors
 
 Run the scorer from `server/` with the runtime environment. For example,
@@ -195,6 +213,15 @@ highest IoU if that IoU is at least 0.50. Unmatched predictions count as
 false positives. Keep prospective behavior holdout footage out of comparisons.
 
 ### Estimate zone visits offline
+
+On the private camera page, choose **Edit zones** to capture a still.
+Draw and name each rectangle, then export `zones.json` before leaving
+the page. Import that file to edit it again. Use **View heatmap** to
+open the resulting `visits.jsonl` after running the command below.
+Both files stay in the browser. The heatmap plots detected box bottom
+centers over the current view. Brighter areas have more detections
+relative to the busiest location in the file. Repeated entries for the
+same clip path use the last result.
 
 Use short clips from one fixed camera angle. The script decodes each clip
 into memory at 640 × 360. Define rectangles as fractions of frame width

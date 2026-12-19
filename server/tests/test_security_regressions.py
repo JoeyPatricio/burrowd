@@ -13,11 +13,13 @@ a live server. Read-only apart from POSTs that touch in-memory state only:
 nothing under data/ is written. The one check that logs in successfully
 repoints auth.SESSIONS_FILE at a temp directory for its own duration.
 """
+import io
 import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -26,11 +28,13 @@ os.environ["ADMIN_PASSWORD"] = "security-test-password"
 os.environ["AGENT_TOKEN"] = "security-test-agent-token"
 
 from fastapi.testclient import TestClient
+from PIL import Image
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import auth, rate_limit
 from app.config import ADMIN_PASSWORD, AGENT_TOKEN, DATA_DIR
 from app.main import app
+from app.routers import stream
 from app.security import CSP, CSP_HTTPS
 from tests.checks import check, finish
 
@@ -136,9 +140,27 @@ def test_stream_frame_limits(client: TestClient) -> None:
     res = client.post("/api/stream/frame", content=oversized, headers={**hdr, "Content-Type": "image/jpeg"})
     check("1.5 oversized body is 413", res.status_code == 413, f"got {res.status_code}")
 
-    # The agent posts each JPEG with exactly this shape (agent/src/server.cpp).
+    # Frame ingestion and image quality are separate checks.
     res = client.post("/api/stream/frame", content=b"\xff\xd8\xff\xd9", headers={**hdr, "Content-Type": "image/jpeg"})
-    check("1.5 valid jpeg accepted", res.status_code == 200, f"got {res.status_code}")
+    check("1.5 frame accepted", res.status_code == 200, f"got {res.status_code}")
+    public = client.get("/api/stream/status")
+    check("public status hides camera detail", "health" not in public.json())
+    check("public cannot reset the reference", client.post("/api/stream/reference").status_code == 401)
+    check("private status reports corrupt JPEGs",
+          client.get("/api/stream/status", headers=hdr).json()["health"]["issue"] == "unreadable")
+
+    jpeg = io.BytesIO()
+    Image.new("L", (640, 360)).save(jpeg, "JPEG")
+    with patch.object(stream, "time") as clock:
+        start = stream.health.sampled_at + 2
+        for seconds, expected in [(0, "low_detail"), (5, "low_detail"), (10, "frozen")]:
+            clock.time.return_value = start + seconds
+            client.post("/api/stream/frame", content=jpeg.getvalue(), headers={**hdr, "Content-Type": "image/jpeg"})
+            status = client.get("/api/stream/status", headers=hdr).json()
+            check(f"repeated JPEG at {seconds}s", status["health"]["issue"] == expected)
+        clock.time.return_value += 10
+        status = client.get("/api/stream/status", headers=hdr).json()
+        check("offline status clears health", not status["live"] and "health" not in status)
 
 
 def test_forwarded_for_trust() -> None:

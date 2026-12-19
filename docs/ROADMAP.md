@@ -11,6 +11,15 @@
 - [ ] Compare `dim.onnx` and `tray.onnx` on a fresh UTC date outside the behavior holdout. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
 
+### Camera checks and spatial tools
+
+The [camera health checks](pipeline.md#check-camera-health), zone editor
+and heatmap passed local browser checks. The Pi still runs the previous
+dashboard. The low-detail cutoff flagged the 22 hazy December 19 frames
+and none of the other 28 frames in that sample. These frames informed
+the cutoff. Two of 23 older validation frames also fell below it.
+Low detail alone cannot identify glare.
+
 ### Zone entry and exit timing (December 19)
 
 Both models found all seven provisional visits in the first eight motion
@@ -368,7 +377,8 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [x] Estimate shared zone visits and observed time in short clips.
 - [x] Check entry and exit timing on separate clips with movement between zones.
 - [ ] Review more short passes near the bowl, including people and the cat, before filtering visits.
-- [ ] Generate heatmaps and daily timelines linked to recordings.
+- [x] Draw zones and view a heatmap of offline samples on the private camera page.
+- [ ] Link daily timelines to recordings.
 - [ ] Measure missed visits, false visits and track breaks.
 
 ## Improve behavior recognition
@@ -393,7 +403,8 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 
 ## Detect gaps in monitoring
 
-- [ ] Detect frozen video, blocked views and stale predictions.
+- [x] Warn the owner about repeated frames, low detail and large view changes.
+- [ ] Detect stale predictions independently of label changes.
 - [ ] Pause zone tracking when the camera moves.
 - [ ] Show camera outages and time out of view separately.
 - [ ] Suppress inactivity alerts during monitoring gaps.

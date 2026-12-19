@@ -1,12 +1,33 @@
 import React, { useState, useEffect, useRef } from 'react'
+import ZoneEditor from './ZoneEditor.jsx'
+import Heatmap from './Heatmap.jsx'
 import { LABEL_COLOR as BASE_COLOR, LABEL_PHRASE as PHRASE } from '../labels.js'
+
+const warnings = {
+  frozen: 'Frame unchanged for 10 seconds or more',
+  low_detail: 'Low detail. Check for glare or a blocked lens.',
+  view_changed: 'View changed. Check for obstructions or camera movement.',
+  unreadable: 'Cannot read the camera frame',
+  checking: 'Checking the camera view',
+}
 
 /**
  * AgentFeed
  * Live MJPEG view from the headless camera agent, with the agent's latest
  * prediction overlaid. Replaces the browser-webcam view when the agent runs.
  */
-export default function AgentFeed({ detector, onClipSaved }) {
+export default function AgentFeed({ live, health, detector, onClipSaved }) {
+  const imageRef = useRef(null)
+  const [referenceError, setReferenceError] = useState(false)
+  const warning = live ? warnings[health?.issue] : 'Camera offline'
+  const resetReference = async () => {
+    try {
+      const response = await fetch('/api/stream/reference', { method: 'POST' })
+      setReferenceError(!response.ok)
+    } catch {
+      setReferenceError(true)
+    }
+  }
   const [boxes, setBoxes] = useState(false)
   const [latest, setLatest]     = useState(null) // { label, confidence, time }
   const [recording, setRecording] = useState(false)
@@ -79,8 +100,9 @@ export default function AgentFeed({ detector, onClipSaved }) {
   const base = latest ? latest.label.replace('ml_', '') : null
 
   return (
+    <>
     <div className={`agent-feed${cssFull ? ' css-full' : ''}`} ref={containerRef}>
-      <img className="agent-stream" src={boxes && detector ? '/api/stream/live?boxes=true' : '/api/stream/live'}
+      <img ref={imageRef} className="agent-stream" src={boxes && detector ? '/api/stream/live?boxes=true' : '/api/stream/live'}
         alt="Live bunny cam (agent)" onError={() => {
           if (boxes) {
             setBoxes(false)
@@ -90,12 +112,12 @@ export default function AgentFeed({ detector, onClipSaved }) {
         }} />
 
       <div className="agent-badge">
-        <span className="agent-dot" />
+        {live && <span className="agent-dot" />}
         {detector ? (
           <button type="button" aria-pressed={boxes} onClick={() => setBoxes(!boxes)}>
             {boxes ? 'Hide boxes' : 'Show boxes'}
           </button>
-        ) : 'AGENT LIVE'}
+        ) : live ? 'AGENT LIVE' : 'OFFLINE'}
       </div>
 
       <button className="agent-record-btn" onClick={recordNow} disabled={recording} title="Save the last ~12s as a clip">
@@ -129,6 +151,45 @@ export default function AgentFeed({ detector, onClipSaved }) {
       </button>
 
       <style>{`
+        .camera-btn {
+          background: none;
+          border: 1px solid var(--border);
+          border-radius: var(--radius);
+          color: var(--text-secondary);
+          font-size: 11px;
+          padding: 5px 12px;
+          transition: all 0.15s;
+        }
+        .camera-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--accent); }
+        .camera-btn:disabled { opacity: 0.5; cursor: default; }
+        .camera-dialog {
+          margin: auto;
+          width: min(760px, calc(100vw - 24px));
+          max-width: none;
+          max-height: calc(100vh - 24px);
+          max-height: calc(100dvh - 24px);
+          overflow-y: auto;
+          padding: 14px;
+          background: var(--bg-surface);
+          color: var(--text-primary);
+          border: 1px solid var(--border);
+          border-radius: var(--radius-lg);
+        }
+        .camera-dialog::backdrop { background: rgba(15, 13, 10, 0.8); }
+        .camera-dialog h2 { font-family: var(--font-display); font-size: 18px; font-weight: 600; }
+        @media (max-width: 640px), (pointer: coarse) {
+          .camera-btn { min-height: 44px; }
+        }
+        .camera-tools {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+          font-size: 12px;
+          color: var(--text-secondary);
+        }
+        .camera-tools .camera-warning { color: var(--accent); }
+        .camera-tools .detail { margin-right: auto; }
         .agent-feed {
           position: relative;
           width: 100%;
@@ -314,5 +375,19 @@ export default function AgentFeed({ detector, onClipSaved }) {
         }
       `}</style>
     </div>
+    <div className="camera-tools">
+      {warning && <span className="camera-warning" role="status">{warning}</span>}
+      <span className="detail" title="Average edge strength. Compare the same view under similar lighting.">
+        {live && health?.detail != null && `Detail ${health.detail.toFixed(1)}`}
+      </span>
+      {live && health?.issue === 'view_changed' && (
+        <button type="button" className="camera-btn" onClick={resetReference}>
+          {referenceError ? 'Reset failed. Retry' : 'Use current view'}
+        </button>
+      )}
+      <ZoneEditor imageRef={imageRef} />
+      <Heatmap imageRef={imageRef} />
+    </div>
+    </>
   )
 }

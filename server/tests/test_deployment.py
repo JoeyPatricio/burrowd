@@ -15,6 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.lib.camera_health import CameraHealth
 from app.routers import model
 from inference.deployment import read_promoted
 from inference.detector import RabbitDetector
@@ -140,6 +141,23 @@ def exercise_benchmark(root):
           and not any(name.startswith("training.") for name in sys.modules))
 
 
+def exercise_camera_health():
+    health = CameraHealth()
+    edges = np.zeros((90, 160), dtype=np.float32)
+    edges[:, :80] = 40
+    health.observe(edges)
+    health.observe(edges * 0.6)
+    shifted = edges[:, ::-1]
+    for _ in range(2):
+        health.observe(shifted)
+    check("brief obstruction leaves the reference intact", health.issue is None)
+    health.observe(shifted)
+    check("sustained view change raises a warning", health.issue == "view_changed")
+    health.reset_reference()
+    health.observe(shifted)
+    check("accept the new camera view", health.issue is None and health.reference is not None)
+
+
 def exercise_zones(root):
     clip = root / "gap.webm"
     subprocess.run([
@@ -181,6 +199,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="bunny-deployment-") as directory:
         exercise_detector(Path(directory))
         exercise_zones(Path(directory))
+        exercise_camera_health()
         exercise(Path(directory))
         exercise_model_bundle(Path(directory))
         exercise_benchmark(Path(directory))
