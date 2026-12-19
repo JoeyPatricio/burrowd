@@ -7,8 +7,48 @@
 - [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
 - [x] Review the rear-tray boxes independently and rescore with the ambiguous infrared frame excluded.
 - [x] Add overlapping rabbits from training dates and retest ByteTrack.
-- [ ] Add dim scenes with similar objects at the frame edge from training dates. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
+- [x] Add dim scenes with similar objects at the frame edge from training dates.
+- [ ] Compare `dim.onnx` and `tray.onnx` on a fresh UTC date outside the behavior holdout. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
+
+### December 19 dim scenes
+
+The dim model eliminated the lower-right detection in all 40 frames of
+clip 18. It found both rabbits in 26 of 35 frames of clip 13, up from one
+with tray. Clip 54 still needs review. Dim produced 11 false positives
+there, up from three. Keep tracking off. Modified ByteTrack changed IDs
+six times with dim and once with tray.
+
+| Five clips at 5 FPS | Matches / 470 | Both rabbits / 235 | False positives |
+| --- | ---: | ---: | ---: |
+| Tray | 356 | 139 | 104 |
+| Cross | 381 | 150 | 120 |
+| Dim | 403 | 171 | 37 |
+| Dim with initial ByteTrack | 382 | 154 | 22 |
+| Dim with modified ByteTrack | 384 | 156 | 17 |
+
+Re-encoding the recorded frames at the preview's JPEG quality (`-q:v 5`)
+gave 362 matches and 99 false positives for tray versus 402 and 38 for dim.
+This checks compression sensitivity using the same footage.
+
+| Reviewed stills at 0.15 | Tray matches | Tray false positives | Dim matches | Dim false positives |
+| --- | ---: | ---: | ---: | ---: |
+| Original test | 13/14 | 1 | 13/14 | 2 |
+| 17 extra clips | 16/22 | 3 | 18/22 | 2 |
+| December 18 | 54/58 | 12 | 55/58 | 7 |
+| December 19 | 57/70 | 6 | 62/70 | 5 |
+
+The 65-epoch RTX 3060 run added 12 frames with 18 boxes from training
+dates for 166 frames and 223 boxes total. The Pi benchmark ran while the
+camera agent was active. Median and p95 were 148 and 153 ms for dim versus
+149 and 156 ms for tray. All 75 timed frames per model finished within
+200 ms. The Pi still serves tray.
+
+Use the [preview scorer](pipeline.md#compare-preview-detectors) with
+`dim.onnx` for stills. From `notes/detector/`, run
+`PYTHONPATH=. ../../server/.venv/bin/python cross/eval.py dim/model`
+for the saved sequences. The desktop run is
+`~/.cache/burrowd/detector/runs/dim512/`.
 
 ### December 19 overlap training
 
