@@ -14,8 +14,18 @@
 ### Camera checks and spatial tools
 
 The [camera health checks](pipeline.md#check-camera-health), zone editor
-and heatmap passed local browser checks. The Pi still runs the previous
-dashboard. The low-detail cutoff flagged the 22 hazy December 19 frames
+and heatmap went live on the Pi at 21:17 UTC on December 19. The server
+reported 16.5 detail and decoded five private preview frames with boxes
+enabled. The capture agent kept its PID. The detector remains `tray.onnx`.
+The rollout included the pending Label Studio fixes from `e4e05da`.
+
+The heatmap check used 17 periodic clips between 17:17 and 21:17 UTC.
+The browser loaded 1,020 samples. The detector reported rabbits in 240
+samples across four clips. Three showed rear-tray occupancy and one
+showed a rabbit on the rug. The 204 seconds of sampled footage cannot
+establish how long the rabbits spent in each zone over the four hours.
+
+The low-detail cutoff flagged the 22 hazy December 19 frames
 and none of the other 28 frames in that sample. These frames informed
 the cutoff. Two of 23 older validation frames also fell below it.
 Low detail alone cannot identify glare.
