@@ -11,6 +11,43 @@
 - [ ] Compare `dim.onnx` and `tray.onnx` on a fresh UTC date outside the behavior holdout. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
 
+### Zone entry and exit timing (December 19)
+
+Both models found all seven provisional visits in the first eight motion
+recordings on December 19 UTC (04:54:01 through 05:08:13). The review used
+the [tray and bowl rectangles](pipeline.md#estimate-zone-visits-offline)
+at 5 FPS. Five entries and three exits fell inside the clips. The timing
+errors below exclude boundaries cut off by the start or end of a recording.
+
+| Detector at 0.15 | Visits found | False visits | Mean absolute entry error | Mean absolute exit error |
+| --- | ---: | ---: | ---: | ---: |
+| Tray | 7/7 | 1 | 0.12 s | 0.07 s |
+| Dim | 7/7 | 2 | 0.08 s | 0.07 s |
+
+The largest error was a 0.4 s late tray entry with the deployed detector
+at 05:00:37. The sample is small and a single frame spans 0.2 s. Both
+models counted a person's foot near the bowl for 0.4 s at 05:08:13.
+Dim also counted the cat's paws for 1.2 s at 05:07:49. The shortest real
+pass produced only 0.4 s of detections with either model.
+
+Requiring one detection at confidence 0.50 per visit removed the cat
+but kept the foot (peak confidence 0.71 for tray and 0.72 for dim).
+Requiring one box at least as large as the smallest training box in
+the bowl area removed both false visits for dim. Tray still counted the
+foot. Both models retained the seven real visits. The same clips informed
+this check, so keep both filters off. In the rear tray, seven of 16 reviewed
+December 18 boxes were smaller than the smallest training example there.
+
+A separate check of eight December 18 clips showed a tradeoff. In clip 53,
+tray split one continuous rear-tray visit into three and observed 8.4 s.
+Dim kept it together and observed 11.8 s. In clip 60, dim split a bowl
+visit during a partial obstruction. Tray kept it together.
+
+From `notes/detector/`, run `../../server/.venv/bin/python zones/results.py`
+to compare saved detections with `zones/reference.json`. The reference
+uses zero-based bins and exclusive ends in `zones/motion.list` order.
+Run `zones/filter.py` with the same interpreter for visit sizes and scores.
+
 ### Offline zones and tracking (December 19)
 
 The [zone script](pipeline.md#estimate-zone-visits-offline) measures shared
@@ -329,7 +366,8 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [ ] Draw movement trails.
 - [x] Add configurable room zones for offline analysis.
 - [x] Estimate shared zone visits and observed time in short clips.
-- [ ] Validate entry and exit times on separate clips with movement between zones.
+- [x] Check entry and exit timing on separate clips with movement between zones.
+- [ ] Review more short passes near the bowl, including people and the cat, before filtering visits.
 - [ ] Generate heatmaps and daily timelines linked to recordings.
 - [ ] Measure missed visits, false visits and track breaks.
 
