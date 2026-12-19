@@ -212,16 +212,27 @@ confidence order, each prediction matches the remaining rabbit with the
 highest IoU if that IoU is at least 0.50. Unmatched predictions count as
 false positives. Keep prospective behavior holdout footage out of comparisons.
 
-### Estimate zone visits offline
+### Daily heatmaps
 
 On the private camera page, choose **Edit zones** to capture a still.
-Draw and name each rectangle, then export `zones.json` before leaving
-the page. Import that file to edit it again. Use **View heatmap** to
-open the resulting `visits.jsonl` after running the command below.
-Both files stay in the browser. The heatmap plots detected box bottom
-centers over the current view. Brighter areas have more detections
-relative to the busiest location in the file. Repeated entries for the
-same clip path use the last result.
+Draw and name each rectangle, then choose **Save zones**. The server
+stores the current layout in `data/zones.json`. **View heatmap** shows
+the selected UTC day's recordings. Choose **Refresh** to check progress.
+Brighter areas have more detected box bottom centers. Visit counts restart
+at each clip boundary. Sampled seconds exclude gaps between clips.
+
+The [Pi timer](../deploy/pi/README.md#7-start-the-server-and-agent) caches
+detections in `data/heatmaps/`, skipping imports and holdout clips.
+The worker processes up to five clips per run, newest first. It drops
+cached results when a recording disappears or the detector changes.
+Editing zones recalculates counts for every day using the latest layout.
+Only compare clips from the same camera angle.
+
+### Estimate zone visits offline
+
+Export `zones.json` from the editor to run the command below. Use
+**Load JSONL** in the heatmap dialog to view `visits.jsonl` locally.
+Repeated entries for the same clip path use the last result.
 
 Use short clips from one fixed camera angle. The script decodes each clip
 into memory at 640 × 360. Define rectangles as fractions of frame width

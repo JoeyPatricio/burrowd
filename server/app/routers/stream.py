@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import time
+from datetime import date
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -9,9 +10,11 @@ from onnxruntime.capi import onnxruntime_pybind11_state as ort_errors
 
 from app.auth import is_authed
 from app.config import MODELS_ONNX_DIR
+from app.lib import heatmaps
 from app.lib.camera_health import CameraHealth, frame_edges
 from app.rate_limit import public_limiter
 from inference.detector import RabbitDetector
+from scripts.zone_visits import validate_zones
 
 router = APIRouter()
 
@@ -109,6 +112,27 @@ async def stream_status(request: Request):
 async def reset_reference():
     health.reset_reference()
     return {"ok": True}
+
+
+@router.get("/zones")
+async def get_zones():
+    return await heatmaps.zone_store.read()
+
+
+@router.put("/zones")
+async def save_zones(zones: dict):
+    try:
+        validate_zones(zones)
+    except ValueError as err:
+        return JSONResponse(status_code=422, content={"error": str(err)})
+    return await heatmaps.zone_store.update(lambda _: zones)
+
+
+@router.get("/heatmap")
+async def heatmap(day: date):
+    zones = await heatmaps.zone_store.read()
+    result = await asyncio.to_thread(heatmaps.daily, day, zones)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/live")

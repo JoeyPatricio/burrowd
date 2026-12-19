@@ -1,0 +1,16 @@
+[Unit]
+Description=Index burrowd camera recordings for daily heatmaps
+
+[Service]
+Type=oneshot
+User=burrowd
+Group=burrowd
+WorkingDirectory=/opt/burrowd/server
+EnvironmentFile=/opt/burrowd/deploy/pi/burrowd.env
+ExecStart=/opt/burrowd/server/.venv/bin/python -m app.lib.heatmaps
+Nice=15
+CPUQuota=100%
+MemoryMax=512M
+IOSchedulingClass=idle
+NoNewPrivileges=true
+UMask=0077

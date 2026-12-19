@@ -388,6 +388,7 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [x] Check entry and exit timing on separate clips with movement between zones.
 - [ ] Review more short passes near the bowl, including people and the cat, before filtering visits.
 - [x] Draw zones and view a heatmap of offline samples on the private camera page.
+- [x] Save zones and calculate daily heatmaps and visit counts from recordings.
 - [ ] Link daily timelines to recordings.
 - [ ] Measure missed visits, false visits and track breaks.
 

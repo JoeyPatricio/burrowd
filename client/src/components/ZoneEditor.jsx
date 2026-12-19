@@ -12,6 +12,16 @@ const isValidRect = (r) =>
   Array.isArray(r) && r.length === 4 && r.every(v => typeof v === 'number') &&
   0 <= r[0] && r[0] < r[2] && r[2] <= 1 && 0 <= r[1] && r[1] < r[3] && r[3] <= 1
 
+const zoneEntries = (data) => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('expected an object of named rectangles')
+  }
+  const entries = Object.entries(data)
+  const bad = entries.find(([, rect]) => !isValidRect(rect))
+  if (bad) throw new Error(`invalid rectangle for "${bad[0]}"`)
+  return entries
+}
+
 const boxStyle = ([left, top, right, bottom]) => ({
   left: `${left * 100}%`,
   top: `${top * 100}%`,
@@ -26,6 +36,8 @@ export default function ZoneEditor({ imageRef }) {
   const [message, setMessage]   = useState('')
   const [noFrame, setNoFrame]   = useState(false)
   const [ratio, setRatio]       = useState(16 / 9)
+  const [sync, setSync]         = useState('idle') // idle, loading, failed, ready, saving
+  const [saved, setSaved]       = useState('{}') // JSON last known to be on the server
   const dialogRef = useRef(null)
   const canvasRef = useRef(null)
   const stageRef  = useRef(null)
@@ -39,6 +51,13 @@ export default function ZoneEditor({ imageRef }) {
   const problem = names.includes('') ? 'Every zone needs a name.'
     : new Set(names).size !== names.length ? 'Zone names must be unique.'
     : ''
+  const zoneData = Object.fromEntries(zones.map(z => [z.name.trim(), z.rect]))
+  const syncText = {
+    loading: 'Loading saved zones.',
+    failed: 'Could not load saved zones. Retry before saving.',
+    ready: JSON.stringify(zoneData) === saved ? 'No unsaved changes.' : 'Unsaved changes.',
+    saving: 'Saving zones.',
+  }[sync]
 
   const snapshot = () => {
     const img = imageRef.current
@@ -61,8 +80,43 @@ export default function ZoneEditor({ imageRef }) {
     const ok = snapshot()
     setNoFrame(!ok)
     if (!ok) return
-    setMessage('')
     dialogRef.current.showModal()
+    if (sync === 'idle') loadZones()
+  }
+
+  const loadZones = async () => {
+    setSync('loading')
+    try {
+      const res = await fetch('/api/stream/zones')
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      const loaded = zoneEntries(data).map(([name, rect]) => ({ id: nextId.current++, name, rect }))
+      // Keep anything drawn or imported before the load finished.
+      setZones(zs => [...loaded, ...zs])
+      setSaved(JSON.stringify(data))
+      setSync('ready')
+    } catch {
+      setSync('failed')
+    }
+  }
+
+  const saveZones = async () => {
+    const body = JSON.stringify(zoneData)
+    setSync('saving')
+    setMessage('')
+    try {
+      const res = await fetch('/api/stream/zones', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      // Leave zones alone so edits made during the save survive.
+      setSaved(body)
+    } catch (err) {
+      setMessage(`Could not save zones. ${err.message}`)
+    }
+    setSync('ready')
   }
 
   const resetDrawing = () => {
@@ -72,9 +126,12 @@ export default function ZoneEditor({ imageRef }) {
   }
 
   const addZone = (rect) => {
-    let n = 1
-    while (names.includes(`zone ${n}`)) n++
-    setZones([...zones, { id: nextId.current++, name: `zone ${n}`, rect }])
+    const id = nextId.current++
+    setZones(zs => {
+      let n = 1
+      while (zs.some(z => z.name.trim() === `zone ${n}`)) n++
+      return [...zs, { id, name: `zone ${n}`, rect }]
+    })
   }
 
   const updateZone = (id, patch) =>
@@ -161,9 +218,8 @@ export default function ZoneEditor({ imageRef }) {
 
   // ── zones.json ──────────────────────────────────────────
   const exportZones = () => {
-    const data = Object.fromEntries(zones.map(z => [z.name.trim(), z.rect]))
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(data, null, 2) + '\n'], { type: 'application/json' })
+      new Blob([JSON.stringify(zoneData, null, 2) + '\n'], { type: 'application/json' })
     )
     const a = document.createElement('a')
     a.href = url
@@ -178,13 +234,8 @@ export default function ZoneEditor({ imageRef }) {
     if (!file) return
     if (file.size > 1024 * 1024) return setMessage('Zone file exceeds 1 MB.')
     try {
-      const data = JSON.parse(await file.text())
-      if (!data || typeof data !== 'object' || Array.isArray(data) || !Object.keys(data).length) {
-        throw new Error('expected an object of named rectangles')
-      }
-      const entries = Object.entries(data)
-      const bad = entries.find(([, rect]) => !isValidRect(rect))
-      if (bad) throw new Error(`invalid rectangle for "${bad[0]}"`)
+      const entries = zoneEntries(JSON.parse(await file.text()))
+      if (!entries.length) throw new Error('expected an object of named rectangles')
       if (zones.length && !window.confirm('Replace the current zones with the imported file?')) return
       resetDrawing()
       setZones(entries.map(([name, rect]) => ({ id: nextId.current++, name, rect })))
@@ -201,7 +252,12 @@ export default function ZoneEditor({ imageRef }) {
       <button type="button" className="camera-btn" onClick={open}>Edit zones</button>
       <span className="zone-unavailable" role="status">{noFrame ? 'No camera frame available yet.' : ''}</span>
 
-      <dialog ref={dialogRef} className="camera-dialog zone-dialog" aria-labelledby={titleId} onClose={resetDrawing}>
+      <dialog
+        ref={dialogRef}
+        className="camera-dialog zone-dialog"
+        aria-labelledby={titleId}
+        onClose={() => { resetDrawing(); setMessage('') }}
+      >
         <div className="zone-head">
           <h2 id={titleId}>Zones</h2>
           <button type="button" className="camera-btn" onClick={() => dialogRef.current.close()}>Close</button>
@@ -272,6 +328,7 @@ export default function ZoneEditor({ imageRef }) {
         )}
 
         <p className="zone-message" role="status">{problem || message}</p>
+        <p className="zone-hint" role="status">{syncText}</p>
 
         <div className="zone-actions">
           <button ref={addRef} type="button" className="camera-btn" onClick={() => addZone([0.4, 0.4, 0.6, 0.6])}>
@@ -284,15 +341,42 @@ export default function ZoneEditor({ imageRef }) {
           >
             New snapshot
           </button>
-          <button type="button" className="camera-btn" onClick={() => fileRef.current.click()}>Import</button>
+          <button
+            type="button"
+            className="camera-btn"
+            onClick={() => fileRef.current.click()}
+            disabled={sync === 'loading'}
+          >
+            Import
+          </button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importZones} />
           <button
             type="button"
-            className="camera-btn zone-btn-primary"
+            className="camera-btn"
             onClick={exportZones}
             disabled={!zones.length || !!problem}
           >
             Export zones.json
+          </button>
+          {sync === 'failed' && (
+            <button
+              type="button"
+              className="camera-btn"
+              onClick={() => {
+                addRef.current?.focus() // this button is about to unmount
+                loadZones()
+              }}
+            >
+              Retry loading
+            </button>
+          )}
+          <button
+            type="button"
+            className="camera-btn zone-btn-primary"
+            onClick={saveZones}
+            disabled={sync !== 'ready' || !!problem}
+          >
+            Save zones
           </button>
         </div>
       </dialog>

@@ -7,7 +7,7 @@ and a checkout at `/opt/burrowd`.
 
 | File | Installed as |
 |---|---|
-| `burrowd-*.service` | `/etc/systemd/system/` |
+| `burrowd-*.service`, `burrowd-*.timer` | `/etc/systemd/system/` |
 | `burrowd.env` | read in place by the server and agent units |
 | `burrowd.tmpfiles` | `/etc/tmpfiles.d/burrowd.conf` |
 | `journald-burrowd.conf` | `/etc/systemd/journald.conf.d/burrowd.conf` |
@@ -92,7 +92,7 @@ sudo systemd-tmpfiles --create /etc/tmpfiles.d/burrowd.conf
 sudo mkdir -p /etc/systemd/journald.conf.d
 sudo cp deploy/pi/journald-burrowd.conf /etc/systemd/journald.conf.d/burrowd.conf
 sudo systemctl restart systemd-journald
-sudo cp deploy/pi/burrowd-*.service /etc/systemd/system/
+sudo cp deploy/pi/burrowd-*.service deploy/pi/burrowd-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 ```
 
@@ -176,6 +176,12 @@ The agent restarts every 5 seconds until the server and camera are ready, so
 one restart right after enabling is normal. Before the tunnel is up, use
 `ssh -L 3001:127.0.0.1:3001 <user>@<pi>` and open http://localhost:3001.
 
+For [daily heatmaps](../../docs/pipeline.md#daily-heatmaps), install
+`server/models/rabbit.onnx` and run `sudo systemctl enable --now burrowd-heatmaps.timer`.
+The low-priority worker runs separately from capture with one CPU core
+of quota and 512 MiB of memory. It checks again 30 seconds after finishing.
+Check failures with `journalctl -u burrowd-heatmaps.service`.
+
 ## 8. Tunnel
 
 To reuse an existing tunnel, copy its `<tunnel-id>.json` to the Pi. To create
@@ -239,7 +245,7 @@ sudo -u burrowd git pull
 Then, depending on what changed:
 
 - `server/uv.lock`: rerun the `uv sync` line from step 2.
-- `deploy/pi/*.service`: copy the units again and run `sudo systemctl daemon-reload`.
+- `deploy/pi/*.service` and `deploy/pi/*.timer`: copy the units again and run `sudo systemctl daemon-reload`.
 - `server/`: `sudo systemctl restart burrowd-server`.
 - `agent/`: rerun the build and `ctest` lines from step 2, then
   `sudo systemctl restart burrowd-agent`.

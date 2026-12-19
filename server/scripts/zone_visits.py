@@ -15,9 +15,17 @@ WIDTH, HEIGHT = 640, 360
 
 def load_zones(path):
     zones = json.loads(path.read_text())
-    if not isinstance(zones, dict) or not zones:
+    if not zones:
+        raise ValueError("Expected at least one zone")
+    return validate_zones(zones)
+
+
+def validate_zones(zones):
+    if not isinstance(zones, dict):
         raise ValueError("Expected a JSON object mapping zone names to rectangles")
     for name, rect in zones.items():
+        if not name.strip() or name != name.strip():
+            raise ValueError("Zone names must be nonempty and trimmed")
         if (not isinstance(rect, list) or len(rect) != 4
                 or not all(type(v) in (int, float) for v in rect)
                 or not (0 <= rect[0] < rect[2] <= 1 and 0 <= rect[1] < rect[3] <= 1)):

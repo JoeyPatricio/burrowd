@@ -16,9 +16,31 @@ const validSample = sample =>
   Array.isArray(sample) && sample.length === 2 && Number.isInteger(sample[0]) &&
   Array.isArray(sample[1]) && sample[1].every(validBox)
 
+const validRow = row =>
+  typeof row?.clip === 'string' && Array.isArray(row.samples) && row.samples.every(validSample)
+
+const validCount = value => Number.isInteger(value) && value >= 0
+
+const validZone = zone =>
+  Number.isFinite(zone?.observed_seconds) && zone.observed_seconds >= 0 && validCount(zone.visits)
+
+const validDaily = (body, day) =>
+  body?.day === day && Array.isArray(body.clips) && body.clips.every(validRow) &&
+  validCount(body.total) && validCount(body.failed) && typeof body.available === 'boolean' &&
+  body.zones !== null && typeof body.zones === 'object' && Object.values(body.zones).every(validZone)
+
+const utcToday = () => new Date().toISOString().slice(0, 10)
+
+async function fetchDaily(day, signal) {
+  const res = await fetch(`/api/stream/heatmap?day=${encodeURIComponent(day)}`, { signal, cache: 'no-store' })
+  if (!res.ok) throw new Error(`Heatmap request failed with status ${res.status}.`)
+  const body = await res.json()
+  if (!validDaily(body, day)) throw new Error('Heatmap response is not valid.')
+  return body
+}
+
 function parse(text) {
-  // Count each clip once, using the last analysis.
-  const clips = new Map()
+  const rows = []
   text.split('\n').forEach((line, i) => {
     if (!line.trim()) return
     let row
@@ -27,12 +49,15 @@ function parse(text) {
     } catch {
       throw new Error(`Line ${i + 1} is not valid JSON.`)
     }
-    if (typeof row?.clip !== 'string' || !Array.isArray(row.samples) || !row.samples.every(validSample)) {
-      throw new Error(`Line ${i + 1} is not valid zone_visits.py output.`)
-    }
-    clips.set(row.clip, row.samples)
+    if (!validRow(row)) throw new Error(`Line ${i + 1} is not valid zone_visits.py output.`)
+    rows.push(row)
   })
+  return summarize(rows)
+}
 
+function summarize(rows) {
+  // Count each clip once, using the last analysis.
+  const clips = new Map(rows.map(row => [row.clip, row.samples]))
   const samples = [...clips.values()].flat()
   return {
     clips: clips.size,
@@ -116,8 +141,11 @@ function draw(canvas, points, img) {
 }
 
 export default function Heatmap({ imageRef }) {
+  const [day, setDay] = useState(utcToday)
+  const [daily, setDaily] = useState(null)
   const [data, setData] = useState(null)
-  const [fileName, setFileName] = useState('')
+  const [fileName, setFileName] = useState('') // set only while showing a local file
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const dialogRef = useRef(null)
   const inputRef = useRef(null)
@@ -128,34 +156,95 @@ export default function Heatmap({ imageRef }) {
     if (data?.points.length) draw(canvasRef.current, data.points, imageRef?.current)
   }, [data, imageRef])
 
-  const load = async e => {
-    const file = e.target.files[0]
-    e.target.value = '' // lets the same file be picked again after a rerun
-    if (!file) return
-    pending.current = file
-    setFileName(file.name)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  // Each load cancels the last one, so a late result cannot replace a newer view.
+  const start = name => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    setFileName(name)
+    setDaily(null)
     setData(null)
     setError('')
+    setLoading(true)
+    return controller.signal
+  }
+
+  const loadDay = async value => {
+    setDay(value)
+    const signal = start('')
+    if (!value || value > utcToday()) {
+      setLoading(false)
+      setError('Choose today or an earlier UTC date.')
+      return
+    }
     try {
-      if (file.size > MAX_BYTES) throw new Error('File is larger than 50 MB.')
-      const text = await file.text()
-      if (pending.current === file) setData(parse(text))
-    } catch (err) {
-      if (pending.current === file) setError(err.message || 'Could not read this file.')
+      const { clips, total, failed, available, zones } = await fetchDaily(value, signal)
+      if (signal.aborted) return
+      const summary = summarize(clips)
+      setDaily({ total, failed, available, zones, done: Math.min(total, summary.clips + failed) })
+      setData(summary)
+    } catch {
+      if (!signal.aborted) setError('Could not load the heatmap for this day. Use Refresh to try again.')
+    } finally {
+      if (!signal.aborted) setLoading(false)
     }
   }
 
+  const loadFile = async e => {
+    const file = e.target.files[0]
+    e.target.value = '' // lets the same file be picked again after a rerun
+    if (!file) return
+    const signal = start(file.name)
+    try {
+      if (file.size > MAX_BYTES) throw new Error('File is larger than 50 MB.')
+      const text = await file.text()
+      if (!signal.aborted) setData(parse(text))
+    } catch (err) {
+      if (!signal.aborted) setError(err.message || 'Could not read this file.')
+    } finally {
+      if (!signal.aborted) setLoading(false)
+    }
+  }
+
+  const open = () => {
+    dialogRef.current.showModal()
+    loadDay(utcToday())
+  }
+
+  const zones = Object.entries(daily?.zones ?? {})
+
   return (
     <>
-      <button type="button" className="camera-btn" onClick={() => dialogRef.current.showModal()}>
+      <button type="button" className="camera-btn" onClick={open}>
         View heatmap
       </button>
 
-      <dialog ref={dialogRef} className="camera-dialog heatmap-dialog" aria-labelledby="heatmap-title">
+      <dialog
+        ref={dialogRef}
+        className="camera-dialog heatmap-dialog"
+        aria-labelledby="heatmap-title"
+        onClose={() => pending.current?.abort()}
+      >
         <div className="heatmap-row">
           <h2 id="heatmap-title">Rabbit heatmap</h2>
           <button type="button" className="camera-btn" onClick={() => dialogRef.current.close()}>
             Close
+          </button>
+        </div>
+
+        <div className="heatmap-row heatmap-load heatmap-day">
+          <label htmlFor="heatmap-day">Day (UTC)</label>
+          <input
+            id="heatmap-day"
+            type="date"
+            value={day}
+            max={utcToday()}
+            onChange={e => loadDay(e.target.value)}
+          />
+          <button type="button" className="camera-btn" onClick={() => loadDay(day)}>
+            {fileName ? 'Show day' : 'Refresh'}
           </button>
         </div>
 
@@ -164,22 +253,50 @@ export default function Heatmap({ imageRef }) {
             Load JSONL
           </button>
           <span className="heatmap-file">
-            {fileName || 'Choose output from zone_visits.py. It stays in this browser.'}
+            {fileName
+              ? `Local file: ${fileName}`
+              : 'Or choose output from zone_visits.py. It stays in this browser.'}
           </span>
           {/* No `accept`: phones can gray out .jsonl as an unknown type. */}
-          <input ref={inputRef} type="file" hidden onChange={load} />
+          <input ref={inputRef} type="file" hidden onChange={loadFile} />
         </div>
 
         {error && <p className="heatmap-error" role="alert">{error}</p>}
 
-        {data && (
-          <p className="heatmap-counts" role="status">
-            {data.samples.toLocaleString()} {data.samples === 1 ? 'sample' : 'samples'} from{' '}
-            {data.clips.toLocaleString()} {data.clips === 1 ? 'clip' : 'clips'}
-            {data.points.length > 0
-              ? `. Rabbits detected in ${data.occupied.toLocaleString()} samples.`
-              : data.clips > 0 ? '. No rabbits detected' : '. The file has no results'}
-          </p>
+        <div role="status">
+          {loading && <p className="heatmap-counts">Loading heatmap...</p>}
+          {daily && !daily.available && (
+            <p className="heatmap-counts">No detector is available, so clips cannot be processed.</p>
+          )}
+          {daily?.total === 0 && daily.available && (
+            <p className="heatmap-counts">No clips for this day.</p>
+          )}
+          {daily?.total > 0 && (
+            <p className="heatmap-counts">
+              {daily.done.toLocaleString()} of {daily.total.toLocaleString()}{' '}
+              {daily.total === 1 ? 'clip' : 'clips'} processed
+              {daily.failed > 0 && `, including ${daily.failed.toLocaleString()} failed`}.
+              {daily.available && daily.done < daily.total && ' Use Refresh to check for more.'}
+            </p>
+          )}
+          {data && (fileName || data.clips > 0) && (
+            <p className="heatmap-counts">
+              {data.samples.toLocaleString()} {data.samples === 1 ? 'sample' : 'samples'} from{' '}
+              {data.clips.toLocaleString()} {data.clips === 1 ? 'clip' : 'clips'}
+              {data.points.length > 0
+                ? `. Rabbits detected in ${data.occupied.toLocaleString()} samples.`
+                : data.clips > 0 ? '. No rabbits detected.' : '. The file has no results.'}
+            </p>
+          )}
+        </div>
+
+        {daily?.total > 0 && (
+          <progress
+            className="heatmap-progress"
+            value={daily.done}
+            max={daily.total}
+            aria-label="Clips processed"
+          />
         )}
 
         {data?.points.length > 0 && (
@@ -196,6 +313,39 @@ export default function Heatmap({ imageRef }) {
               <span>More</span>
             </div>
           </>
+        )}
+
+        {daily && zones.length === 0 && data?.clips > 0 && (
+          <p className="heatmap-counts">No zone stats for this day.</p>
+        )}
+
+        {zones.length > 0 && (
+          <table className="heatmap-zones">
+            <caption>Zone stats for {day} (UTC)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Zone</th>
+                <th scope="col">Sampled seconds</th>
+                <th scope="col">Visits</th>
+              </tr>
+            </thead>
+            <tbody>
+              {zones.map(([name, zone]) => (
+                <tr key={name}>
+                  <th scope="row">{name}</th>
+                  <td>{Math.round(zone.observed_seconds).toLocaleString()}</td>
+                  <td>{zone.visits.toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        {daily && (
+          <p className="heatmap-note">
+            Sampled seconds are estimated from frames in recorded clips. This is not continuous
+            monitoring, so activity outside those clips is not counted.
+          </p>
         )}
 
         <p className="heatmap-note">
@@ -220,6 +370,24 @@ export default function Heatmap({ imageRef }) {
         }
         .heatmap-error { margin-top: 12px; color: var(--red); font-size: 12px; }
         .heatmap-counts { margin-top: 12px; font-size: 12px; }
+        .heatmap-day { flex-wrap: wrap; font-size: 12px; }
+        .heatmap-day input { min-width: 0; padding: 6px; font: inherit; }
+        .heatmap-progress { display: block; width: 100%; height: 8px; margin-top: 8px; }
+        .heatmap-zones {
+          width: 100%;
+          margin-top: 12px;
+          border-collapse: collapse;
+          font-size: 12px;
+        }
+        .heatmap-zones caption { padding-bottom: 4px; text-align: left; font-weight: 600; }
+        .heatmap-zones th, .heatmap-zones td {
+          padding: 4px 8px 4px 0;
+          border-bottom: 1px solid var(--border);
+          text-align: right;
+          font-weight: 400;
+        }
+        .heatmap-zones th:first-child { text-align: left; overflow-wrap: anywhere; }
+        .heatmap-zones thead th { color: var(--text-secondary); font-size: 11px; }
 
         .heatmap-canvas {
           display: block;
@@ -247,6 +415,7 @@ export default function Heatmap({ imageRef }) {
 
         @media (max-width: 640px), (pointer: coarse) {
           .heatmap-dialog { padding: 12px; }
+          .heatmap-day input { min-height: 44px; font-size: 16px; } /* 16px stops iOS zooming on focus */
         }
       `}</style>
     </>

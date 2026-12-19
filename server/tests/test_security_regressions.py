@@ -33,6 +33,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import auth, rate_limit
 from app.config import ADMIN_PASSWORD, AGENT_TOKEN, DATA_DIR
+from app.lib import heatmaps
 from app.main import app
 from app.routers import stream
 from app.security import CSP, CSP_HTTPS
@@ -124,6 +125,43 @@ def test_security_headers(client: TestClient) -> None:
         "1.4 CORS preflight allows origin",
         res.headers.get("access-control-allow-origin") == "http://localhost:3000",
     )
+
+
+def test_private_heatmaps(client: TestClient) -> None:
+    """Saved zones and cached detections stay private and independent."""
+    zones = "/api/stream/zones"
+    day = "/api/stream/heatmap?day=2026-01-02"
+    hdr = {"X-Agent-Token": AGENT_TOKEN}
+    check("Require authentication for zones and heatmaps",
+          client.get(zones).status_code == client.put(zones, json={}).status_code
+          == client.get(day).status_code == 401)
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        model = root / "rabbit.onnx"
+        model.touch()
+        clip = root / "recording-2026-01-02T01-02-03-000Z.webm"
+        clip.touch()
+        os.utime(clip, (1, 1))
+        with (patch.multiple(heatmaps, CACHE=root / "heatmaps", MODEL=model, RECORDINGS_DIR=root,
+                             zone_store=heatmaps.create_store(root, "zones.json", {})),
+              patch.object(heatmaps, "RabbitDetector"), patch.object(heatmaps, "analyze") as analyze):
+            analyze.return_value = {"samples": [[i, [[0, 0, 0.3, 0.3]]] for i in range(2)]}
+            heatmaps.index_recordings()
+            rectangle = {"tray": [0, 0, 0.5, 0.5]}
+            client.put(zones, headers=hdr, json=rectangle).raise_for_status()
+            bad = client.put(zones, headers=hdr, json={"tray": [1, 1, 0, 0]})
+            check("Reject inverted zones without losing saved rectangles",
+                  bad.status_code == 422 and client.get(zones, headers=hdr).json() == rectangle)
+            check("Count one visit across two samples",
+                  client.get(day, headers=hdr).json()["zones"]["tray"] == {"observed_seconds": 0.4, "visits": 1})
+            client.put(zones, headers=hdr, json={}).raise_for_status()
+            heatmaps.index_recordings()
+            result = client.get(day, headers=hdr).json()
+            check("Clear zones without rerunning inference",
+                  result["zones"] == {} and len(result["clips"]) == analyze.call_count == 1)
+            clip.unlink()
+            heatmaps.index_recordings()
+            check("Remove stale samples", not list(heatmaps.CACHE.iterdir()))
 
 
 def test_stream_frame_limits(client: TestClient) -> None:
@@ -256,6 +294,7 @@ def main() -> None:
         test_retired_model_routes,
         test_security_headers,
         test_stream_frame_limits,
+        test_private_heatmaps,
     ):
         print(f"\n{fn.__doc__.splitlines()[0]}")
         fn(client)
