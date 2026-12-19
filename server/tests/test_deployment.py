@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.routers import model
 from inference.deployment import read_promoted
 from inference.detector import RabbitDetector
-from scripts import bench_pi
+from scripts import bench_pi, score_detector
 from shared.labels import LABELS
 from tests.checks import check, finish
 
@@ -139,7 +139,7 @@ def exercise_benchmark(root):
           and not any(name.startswith("training.") for name in sys.modules))
 
 
-def exercise_detector():
+def exercise_detector(root):
     jpeg = io.BytesIO()
     Image.new("RGB", (640, 360)).save(jpeg, "JPEG")
     with patch("inference.detector.ort.InferenceSession") as session:
@@ -151,14 +151,20 @@ def exercise_detector():
         check("empty detections preserve JPEG bytes", detector.annotate(jpeg.getvalue()) == jpeg.getvalue())
         model_session.run.return_value = [np.array([[[100, 105], [120, 120], [40, 40],
                                                      [40, 40], [0.9, 0.6]]], dtype=np.float32)]
+        image = root / "frame.jpg"
+        image.write_bytes(jpeg.getvalue())
+        image.with_suffix(".txt").write_text("0 0.3125 0.277778 0.125 0.222222\n")
         result = Image.open(io.BytesIO(detector.annotate(jpeg.getvalue())))
         check("undo letterboxing and suppress duplicate boxes",
               result.getpixel((160, 100))[1] > 150 and result.getpixel((170, 100))[1] < 70)
+        # Both boxes match the same rabbit but overlap too little for NMS.
+        model_session.run.return_value[0][0, 0] = [90, 110]
+        check("score a rabbit only once", score_detector.score(detector, [image], root) == (1, 1, 1))
 
 
 if __name__ == "__main__":
-    exercise_detector()
     with tempfile.TemporaryDirectory(prefix="bunny-deployment-") as directory:
+        exercise_detector(Path(directory))
         exercise(Path(directory))
         exercise_model_bundle(Path(directory))
         exercise_benchmark(Path(directory))

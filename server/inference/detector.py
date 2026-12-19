@@ -37,22 +37,27 @@ class RabbitDetector:
                 or self.session.get_outputs()[0].shape[:2] != [1, 5]):
             raise ValueError("Expected a square single-class YOLO export without embedded NMS")
 
-    def annotate(self, jpeg: bytes) -> bytes:
-        frame = Image.open(BytesIO(jpeg), formats=["JPEG"]).convert("RGB")
+    def detect(self, frame: Image.Image) -> list[np.ndarray]:
         # Preserve aspect ratio and undo the same padding before drawing.
         view = ImageOps.pad(frame, (self.size, self.size), Image.Resampling.BILINEAR, (114, 114, 114))
         pixels = np.asarray(view, dtype=np.float32)
         batch = np.ascontiguousarray(pixels.transpose(2, 0, 1)[None] / 255)
         prediction = self.session.run(None, {self.input.name: batch})[0]
         boxes = rabbit_boxes(prediction)
-        if not boxes:
-            return jpeg
-        draw = ImageDraw.Draw(frame)
         scale = self.size / max(frame.size)
         padding = np.round((self.size - np.round(np.array(frame.size) * scale)) / 2)
         for box in boxes:
             box -= np.tile(padding, 2)
             box /= scale
+        return boxes
+
+    def annotate(self, jpeg: bytes) -> bytes:
+        frame = Image.open(BytesIO(jpeg), formats=["JPEG"]).convert("RGB")
+        boxes = self.detect(frame)
+        if not boxes:
+            return jpeg
+        draw = ImageDraw.Draw(frame)
+        for box in boxes:
             draw.rectangle(box.tolist(), outline="#54ff9b", width=2)
         result = BytesIO()
         frame.save(result, "JPEG", quality=90)

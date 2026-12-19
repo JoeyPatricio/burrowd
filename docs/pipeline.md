@@ -175,3 +175,21 @@ Select **Show boxes** in the owner camera view. The server draws boxes on
 the matching JPEG at up to five frames per second while someone watches.
 The original stream, saved clips and behavior alerts are independent of this
 preview. Remove the detector and restart FastAPI to disable the option.
+
+### Compare preview detectors
+
+Run the scorer from `server/` with the runtime environment. For example,
+to compare two local exports on the reviewed December 19 frames, run
+
+```sh
+D=../notes/detector
+.venv/bin/python -m scripts.score_detector "$D/clean" 2026-12-19 "$D/tray.onnx" "$D/cross.onnx"
+```
+
+The dataset needs `images/<split>/*.jpg` and matching `labels/<split>/*.txt`.
+Each YOLO row contains class 0, center x, center y, width and height in
+normalized image coordinates. Use an empty file for a frame without rabbits.
+The scorer uses the live confidence and suppression thresholds. In descending
+confidence order, each prediction matches the remaining rabbit with the
+highest IoU if that IoU is at least 0.50. Unmatched predictions count as
+false positives. Keep prospective behavior holdout footage out of comparisons.
