@@ -6,8 +6,40 @@
 - [x] Deploy `tray.onnx` and check the private preview with boxes enabled.
 - [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
 - [x] Review the rear-tray boxes independently and rescore with the ambiguous infrared frame excluded.
-- [ ] Add overlapping rabbits from training dates to the detector dataset. Reserve new crossings for testing. Clip 11 has now informed tuning.
+- [x] Add overlapping rabbits from training dates and retest ByteTrack.
+- [ ] Add dim scenes with similar objects at the frame edge from training dates. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
+
+### December 19 overlap training
+
+Keep `tray.onnx` live and tracking off. At 0.15 confidence the new detector
+found both rabbits in 11 more frames but produced 16 more false positives.
+It detected an object at the lower-right edge in all 40 frames of clip 18.
+Both rabbits were on the left. Modified ByteTrack kept that false track.
+
+| Five clips at 5 FPS | Matches / 470 | Both rabbits / 235 | False positives | ID changes |
+| --- | ---: | ---: | ---: | ---: |
+| Tray at 0.15 | 356 | 139 | 104 | N/A |
+| Cross at 0.15 | 381 | 150 | 120 | N/A |
+| Cross at 0.50 | 355 | 125 | 65 | N/A |
+| Tray with modified ByteTrack | 354 | 126 | 23 | 1 |
+| Cross with modified ByteTrack | 361 | 129 | 73 | 5 |
+| Cross with initial ByteTrack | 363 | 131 | 83 | 7 |
+
+The 0.50 cutoff gave the best F1 in the cross model's validation sweep.
+On the December 19 sample it matched 57/70 with 3 false positives, against
+62/70 with 8 at 0.15. On the 17 clips from five older test dates, cross
+matched 16/22 at both thresholds with 5 and 7 false positives respectively.
+Tray matched 16/22 with 3. These are repeat comparisons on reviewed footage.
+
+The RTX 3060 run added 16 frames from 15 clips across nine training dates.
+It used 154 training frames with 205 boxes, the same 23 validation frames
+and 65 epochs at 512 px. The desktop run is in
+`~/.cache/burrowd/detector/runs/cross512/`. On the laptop, run
+`PYTHONPATH=. ../../server/.venv/bin/python cross/eval.py cross/candidate`
+from `notes/detector/` to rescore the saved sequences. Substitute
+`cross/tray` for the baseline. The frame list and boxes are in
+`cross/list` and `cross/add.py`.
 
 ### December 19 deployment
 
