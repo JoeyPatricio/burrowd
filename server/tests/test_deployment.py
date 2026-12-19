@@ -8,7 +8,7 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.routers import model
 from inference.deployment import read_promoted
 from inference.detector import RabbitDetector
-from scripts import bench_pi, score_detector
+from scripts import bench_pi, score_detector, zone_visits
+from shared.frames import FFMPEG
 from shared.labels import LABELS
 from tests.checks import check, finish
 
@@ -139,6 +140,20 @@ def exercise_benchmark(root):
           and not any(name.startswith("training.") for name in sys.modules))
 
 
+def exercise_zones(root):
+    clip = root / "gap.webm"
+    subprocess.run([
+        FFMPEG, "-loglevel", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=5:duration=1.6",
+        "-vf", "select='not(eq(n,4))'", "-fps_mode", "passthrough", "-c:v", "libvpx", str(clip),
+    ], check=True)
+    box = np.array([64, 36, 192, 288])
+    detector = Mock(spec=RabbitDetector)
+    detector.detect.side_effect = [[box, box], [], [box], [box], [box], [box], []]
+    result = zone_visits.analyze(clip, detector, {"rug": [0, 0.6, 0.5, 1]})
+    check("bridge missed detections but split visits at a recording gap",
+          result["zones"]["rug"] == {"observed_seconds": 1.0, "visits": [[0, 0.8], [1, 1.4]]})
+
+
 def exercise_detector(root):
     jpeg = io.BytesIO()
     Image.new("RGB", (640, 360)).save(jpeg, "JPEG")
@@ -165,6 +180,7 @@ def exercise_detector(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="bunny-deployment-") as directory:
         exercise_detector(Path(directory))
+        exercise_zones(Path(directory))
         exercise(Path(directory))
         exercise_model_bundle(Path(directory))
         exercise_benchmark(Path(directory))

@@ -86,6 +86,32 @@ def _ms(t: float) -> str:
 _SHOWINFO_RE = re.compile(r"\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:(-?[0-9.e+-]+)")
 
 
+def decode_selected(path: str, selection: str, width: int, height: int) -> tuple[list[float], np.ndarray]:
+    """Return source timestamps and RGB frames selected by an ffmpeg expression."""
+    cmd = [
+        FFMPEG,
+        "-i", path,
+        "-vf", f"select='{selection}',scale={width}:{height},showinfo",
+        "-fps_mode", "passthrough",
+        "-f", "rawvideo",
+        "-pix_fmt", "rgb24",
+        "-loglevel", "info",
+        "-nostats",
+        "pipe:1",
+    ]
+    proc = subprocess.run(cmd, capture_output=True)
+    frame_bytes = width * height * 3
+    times = [float(m.group(1)) for m in _SHOWINFO_RE.finditer(proc.stderr.decode(errors="replace"))]
+    raw = proc.stdout
+    if proc.returncode != 0 or len(raw) != len(times) * frame_bytes or not times:
+        raise ValueError(
+            f"decoding {path}: ffmpeg exit {proc.returncode}, {len(raw)} bytes for "
+            f"{len(times)} selected frame(s)"
+        )
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(len(times), height, width, 3)
+    return times, frames
+
+
 def read_frames(path: str, timestamps: list[float], size: int = FRAME_SIZE) -> list[np.ndarray]:
     """Decode the frames at every timestamp in ONE ffmpeg process.
 
@@ -105,27 +131,7 @@ def read_frames(path: str, timestamps: list[float], size: int = FRAME_SIZE) -> l
     """
     targets = [_ms(t) for t in timestamps]
     terms = [f"gte(t\\,{t})*(isnan(prev_t)+lt(prev_t\\,{t}))" for t in sorted(set(targets), key=float)]
-    cmd = [
-        FFMPEG,
-        "-i", path,
-        "-vf", f"select='{'+'.join(terms)}',scale={size}:{size},showinfo",
-        "-fps_mode", "passthrough",
-        "-f", "rawvideo",
-        "-pix_fmt", "rgb24",
-        "-loglevel", "info",
-        "-nostats",
-        "pipe:1",
-    ]
-    proc = subprocess.run(cmd, capture_output=True)
-    frame_bytes = size * size * 3
-    times = [float(m.group(1)) for m in _SHOWINFO_RE.finditer(proc.stderr.decode(errors="replace"))]
-    raw = proc.stdout
-    if proc.returncode != 0 or len(raw) != len(times) * frame_bytes or not times:
-        raise ValueError(
-            f"decoding {path}: ffmpeg exit {proc.returncode}, {len(raw)} bytes for "
-            f"{len(times)} selected frame(s)"
-        )
-    frames = np.frombuffer(raw, dtype=np.uint8).reshape(len(times), size, size, 3)
+    times, frames = decode_selected(path, "+".join(terms), size, size)
     out = []
     for t in targets:
         # Tolerance only for showinfo printing pts_time with limited digits.

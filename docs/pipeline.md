@@ -193,3 +193,37 @@ The scorer uses the live confidence and suppression thresholds. In descending
 confidence order, each prediction matches the remaining rabbit with the
 highest IoU if that IoU is at least 0.50. Unmatched predictions count as
 false positives. Keep prospective behavior holdout footage out of comparisons.
+
+### Estimate zone visits offline
+
+Use short clips from one fixed camera angle. The script decodes each clip
+into memory at 640 × 360. Define rectangles as fractions of frame width
+and height in left, top, right, bottom order, measured from the upper left.
+For example, save this as `zones.json` for the December 19 morning view.
+
+```json
+{
+  "rear_tray": [0.21, 0.24, 0.34, 0.40],
+  "bowl_area": [0.23, 0.46, 0.42, 0.63]
+}
+```
+
+From `server/`, run the following with local recordings outside the behavior
+holdout. Recheck the rectangles against the frame after moving the camera.
+
+```sh
+.venv/bin/python -m scripts.zone_visits ../notes/detector/dim.onnx zones.json clip.webm > visits.jsonl
+```
+
+Each line describes one clip. Each sample contains a zero-based 200 ms bin
+number and the normalized detection boxes. The script takes the first
+available frame in each bin. A zone is occupied when the bottom center of
+any rabbit box falls inside it. Two rabbits in one zone count once.
+
+A visit requires two occupied samples. Up to two intervening samples without
+a detection in the zone can belong to the same visit. Missing video bins
+and clip boundaries always split visits. The time pairs in `visits` are
+clip-relative seconds with an exclusive end. Only occupied bins in confirmed
+visits contribute to `observed_seconds`, so this can be shorter than the
+visit span. Zero means no confirmed observation. Proximity to a bowl alone
+cannot establish eating or drinking.

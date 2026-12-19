@@ -11,6 +11,39 @@
 - [ ] Compare `dim.onnx` and `tray.onnx` on a fresh UTC date outside the behavior holdout. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
 
+### Offline zones and tracking (December 19)
+
+The [zone script](pipeline.md#estimate-zone-visits-offline) measures shared
+occupancy independently of track IDs. Both detectors found 12 seconds of
+rear-tray occupancy in the 01:00 and 17:47 UTC clips and 12 seconds near
+the bowl in the 03:15 clip. These three December 19 clips show steady
+occupancy. They do not test entry and exit timing.
+
+On clip 54, dim found the sofa occupied in 10 of the first 15 samples.
+Joining short detection gaps kept the three-second visit together and
+counted two seconds of observed occupancy. The provisional boxes put a
+rabbit in the bed rectangle for the final 1.6 seconds. Video review shows
+it rearing beside the bed, so a box alone cannot establish bed use.
+A synthetic video gap split visits even when both adjacent frames had
+detections. Keep the prototype offline.
+
+Two of the six ID changes with dim and modified ByteTrack followed long
+misses in clips 11 and 13. Four occurred in clip 54. The following changes
+apply to the modified tracker on the same five clips at 5 FPS. The lower
+threshold lets detections from 0.15 instead of 0.25 use center distance.
+Disabling score fusion removes the confidence penalty from IoU matching.
+
+| Association change | Matches / 470 | False positives | ID changes |
+| --- | ---: | ---: | ---: |
+| None | 384 | 17 | 6 |
+| Lower threshold | 393 | 19 | 5 |
+| Disable score fusion | 392 | 23 | 5 |
+| Both | 394 | 24 | 4 |
+
+With tray, the combined change increased ID changes from one to four.
+Keep tracking disabled. Local files under `notes/detector/zones/` include
+`trace.py`, `ablate.py`, `assoc.py`, `model.metrics` and `tray.metrics`.
+
 ### December 19 dim scenes
 
 The dim model eliminated the lower-right detection in all 40 frames of
@@ -294,8 +327,9 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [ ] Integrate ByteTrack if longer tests show a benefit.
 - [ ] Save timestamped trajectories.
 - [ ] Draw movement trails.
-- [ ] Add configurable room zones.
-- [ ] Track zone visits and time spent in each zone.
+- [x] Add configurable room zones for offline analysis.
+- [x] Estimate shared zone visits and observed time in short clips.
+- [ ] Validate entry and exit times on separate clips with movement between zones.
 - [ ] Generate heatmaps and daily timelines linked to recordings.
 - [ ] Measure missed visits, false visits and track breaks.
 
