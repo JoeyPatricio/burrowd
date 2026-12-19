@@ -1,11 +1,41 @@
 # Burrowd roadmap
 
-## Resume here (2026-12-18)
+## Resume here (2026-12-19)
 
-- [ ] Score `tray.onnx` and `hires.onnx` at the live 0.15 threshold on a new UTC date before deployment. All dates on the Pi through December 18 have already been sampled. Keep any prospective behavior holdout separate.
+- [x] Compare `tray.onnx` and `hires.onnx` on December 19 UTC at the live 0.15 threshold.
+- [x] Deploy `tray.onnx` and check the private preview with boxes enabled.
+- [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
 - [x] Review the rear-tray boxes independently and rescore with the ambiguous infrared frame excluded.
 - [ ] Add overlapping rabbits from training dates to the detector dataset. Reserve new crossings for testing. Clip 11 has now informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
+
+### December 19 deployment
+
+At 20:10 UTC the Pi switched to `tray.onnx` at 0.15 confidence. Only
+`bunnycam-server` restarted. The authenticated preview decoded five frames
+with boxes enabled and the camera agent kept its PID. The installer backed
+up the previous `rabbit.onnx` under `/var/backups/burrowd-tray.*/` on the Pi.
+The 20:17 UTC periodic clip decoded to 180 frames at 640 × 360 and 15 FPS.
+
+### December 19 detector comparison
+
+At 0.15 confidence, the tray model matched nine more rabbits and produced
+24 fewer false positives. Precision rose from 62% to 90% and recall from
+69% to 81%. Each prediction could match one provisional box at IoU ≥ 0.50.
+
+| Sample in UTC order | Frames | Hires matches | Hires false positives | Tray matches | Tray false positives |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before the camera shifted | 18 | 21/27 | 21 | 24/27 | 3 |
+| Shifted view with infrared glare | 22 | 24/37 | 5 | 29/37 | 2 |
+| After the glare cleared | 10 | 3/6 | 4 | 4/6 | 1 |
+| Total | 50 | 48/70 | 30 | 57/70 | 6 |
+
+The sampling script selected 50 evenly spaced entries from 94 recordings
+in time order, spanning 00:00 to 20:02 UTC. The sample includes 44 periodic
+clips. The review marked visible rabbits three seconds into each clip before
+either detector ran. Several scenes repeat. The tray model still missed one rabbit in
+each of frames 32 through 34 where the rabbits overlap. Keep December 19
+out of training and any prospective behavior holdout.
 
 ### Label Studio
 
@@ -96,7 +126,7 @@ repeat the same scene. See `notes/detector/reviews/sensitivity.py`.
 
 Added 34 frames from training dates, including partly hidden rabbits, empty beds,
 plush toys and the cat. The RTX 3060 run used 138 training frames with 173 boxes
-and 23 validation frames. The Pi still runs `hires.onnx`.
+and 23 validation frames. The Pi ran `hires.onnx` during this comparison.
 
 | Evaluation at 0.50 IoU | Confidence | Matches | False positives | Precision | Recall |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -140,17 +170,18 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 
 - `ssh rabbit` runs the live camera under `/opt/bunny-tracker` with `bunnycam-*` services.
 - [Private preview](pipeline.md#optional-rabbit-boxes) runs YOLO11n at 512 px, up to 5 FPS.
-- With capture running at 0.15 detector confidence, both models took 148 ms median. P95 was 156 ms deployed and 154 ms for the tray model. All 75 timed frames per model finished within 200 ms.
+- With capture running at 0.15 detector confidence, both models took 148 ms median. P95 was 156 ms for hires and 154 ms for the tray model. All 75 timed frames per model finished within 200 ms.
 - Tracking and behavior alerts are still off. No seven-state model has been promoted.
 - All 52 agent tests and 20 server tests passed. The separate decoder parity check passed at 8 and 16 samples on five Pi clips, including the first scheduled recording.
 
 ### Where to resume
 
-- Once a new UTC day has enough footage, run `../../server/.venv/bin/python compare_day.py 2026-12-19` in `notes/detector/`. Check the Pi's holdout cutoff first. The first run fixes a sample of up to 50 clips and extracts one frame three seconds into each. Label the images before running the same command with `--score`. At 0.15, compare matches, predictions and ground-truth counts in that order.
+- In `notes/detector/`, run `../../server/.venv/bin/python compare_day.py 2026-12-19 --score` to rescore the fixed sample. The output lists matches, predictions and reference boxes. Run `PYTHONPATH=../../server ../../server/.venv/bin/python clean/check19.py` for the breakdown using the live inference code. Frame numbers start at zero in `clean/2026-12-19.list`.
+- For a fresh comparison, check the Pi's holdout cutoff first. Use an unsampled UTC date after December 19 outside the holdout. Run `compare_day.py` with that date and label the extracted frames before adding `--score`.
 - In `notes/detector/`, run `../../server/.venv/bin/python report3.py 0.15` to compare all three models. `round3/` holds the new labels, clip list and Pi benchmark logs. The desktop run is `~/.cache/burrowd/detector/runs/tray512/`.
 - On the laptop, `notes/detector/` holds the original `local/` split and revised `clean/` split. Run `../../server/.venv/bin/python clean_score.py dec18 hires.onnx revised.onnx` there to rescore.
 - Run `ssh desktop`, then `cd ~/.cache/burrowd/detector` for the RTX 3060 training environment and runs `hires/` and `revised512/` under `runs/`.
-- The deployed `server/models/rabbit.onnx` matches `notes/detector/hires.onnx`. Both are git-ignored.
+- The deployed `server/models/rabbit.onnx` matches `notes/detector/tray.onnx`. Both are git-ignored.
 - The Pi's last inventory had 212 behavior labels, 33 out-of-view clips and 78 unlabeled clips.
 - `notes/rabbit-collection/` holds 112 unlabeled excerpts across three galleries. Keep them out of local evaluation.
 
