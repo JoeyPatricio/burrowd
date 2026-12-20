@@ -412,6 +412,7 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [x] Link daily zone visits to their start times in recordings.
 - [x] Save and clear per-visit reviews on the private heatmap.
 - [x] Compare seven days of zone occupancy against sampled time and clip coverage.
+- [x] Filter reviews by status and flag clips where the detector missed every visit to a zone.
 - [ ] Measure missed visits, false visits and track breaks.
 
 ## Improve behavior recognition

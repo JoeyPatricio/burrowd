@@ -135,7 +135,7 @@ async def heatmap(day: date):
     result = await asyncio.to_thread(heatmaps.daily, day, zones)
     reviews = await heatmaps.review_store.read()
     for zone in result["zones"].values():
-        for event in zone["events"]:
+        for event in zone["events"] + zone["no_visit_clips"]:
             event["review"] = reviews.get(event["id"], {}).get("review")
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
@@ -149,14 +149,18 @@ async def heatmap_trends(day: date, periodic: bool = True):
 
 @router.put("/heatmap/reviews/{event_id}")
 async def review_visit(event_id: str, day: date,
-                       review: Literal["correct", "false_positive", "uncertain", "unreviewed"] = Body(embed=True)):
+                       review: Literal["correct", "false_positive", "no_visit", "missed_visit",
+                                       "uncertain", "unreviewed"] = Body(embed=True)):
     zones = await heatmaps.zone_store.read()
     result = await asyncio.to_thread(heatmaps.daily, day, zones)
     match = next(((name, event) for name, zone in result["zones"].items()
-                  for event in zone["events"] if event["id"] == event_id), None)
+                  for event in zone["events"] + zone["no_visit_clips"] if event["id"] == event_id), None)
     if match is None:
         return JSONResponse(status_code=409, content={"error": "Visit changed. Refresh the heatmap."})
     name, event = match
+    outcomes = ("correct", "false_positive") if "start" in event else ("no_visit", "missed_visit")
+    if review not in (*outcomes, "uncertain", "unreviewed"):
+        return JSONResponse(status_code=422, content={"error": "Invalid review for this recording."})
 
     def save(reviews):
         if review == "unreviewed":

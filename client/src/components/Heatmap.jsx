@@ -23,14 +23,20 @@ const validCount = value => Number.isInteger(value) && value >= 0
 
 const reviews = { unreviewed: 'Unreviewed', correct: 'Correct', false_positive: 'False positive', uncertain: 'Uncertain' }
 
-const validEvent = event =>
+const clipReviews = { unreviewed: 'Unreviewed', no_visit: 'No visit', missed_visit: 'Missed visit', uncertain: 'Uncertain' }
+
+const validRecording = (event, reviews) =>
   typeof event?.id === 'string' && (event.review === null || Object.hasOwn(reviews, event.review)) &&
-  typeof event?.clip === 'string' && typeof event.time === 'string' &&
+  typeof event?.clip === 'string' && typeof event.time === 'string'
+
+const validEvent = event =>
+  validRecording(event, reviews) &&
   Number.isFinite(event.start) && event.start >= 0 && Number.isFinite(event.end) && event.end > event.start
 
 const validZone = zone =>
   Number.isFinite(zone?.observed_seconds) && zone.observed_seconds >= 0 && validCount(zone.visits) &&
-  Array.isArray(zone.events) && zone.events.length === zone.visits && zone.events.every(validEvent)
+  Array.isArray(zone.events) && zone.events.length === zone.visits && zone.events.every(validEvent) &&
+  Array.isArray(zone.no_visit_clips) && zone.no_visit_clips.every(clip => validRecording(clip, clipReviews))
 
 const validDaily = (body, day) =>
   body?.day === day && Array.isArray(body.clips) && body.clips.every(validRow) &&
@@ -236,6 +242,8 @@ export default function Heatmap({ imageRef }) {
   const [day, setDay] = useState(utcToday)
   const [saving, setSaving] = useState(null)
   const [reviewError, setReviewError] = useState(null)
+  const [reviewList, setReviewList] = useState('events')
+  const [reviewFilter, setReviewFilter] = useState('all')
   const [expanded, setExpanded] = useState(null)
   const [daily, setDaily] = useState(null)
   const [data, setData] = useState(null)
@@ -306,8 +314,8 @@ export default function Heatmap({ imageRef }) {
       setDaily(current => {
         if (current !== daily) return current
         const zone = current.zones[name]
-        const events = zone.events.map(event => event.id === id ? { ...event, review: saved.review } : event)
-        return { ...current, zones: { ...current.zones, [name]: { ...zone, events } } }
+        const events = zone[reviewList].map(event => event.id === id ? { ...event, review: saved.review } : event)
+        return { ...current, zones: { ...current.zones, [name]: { ...zone, [reviewList]: events } } }
       })
     } catch {
       setReviewError({ id, message: 'Could not confirm the review. Refresh to check.' })
@@ -338,6 +346,19 @@ export default function Heatmap({ imageRef }) {
   }
 
   const zones = Object.entries(daily?.zones ?? {})
+  const events = daily?.zones[expanded]?.[reviewList] ?? []
+  const wholeClips = reviewList === 'no_visit_clips'
+  const itemLabel = wholeClips ? 'clips' : 'visits'
+  const options = wholeClips ? clipReviews : reviews
+  const counts = Object.fromEntries(Object.keys(options).map(key => [key, 0]))
+  const selectList = list => {
+    setReviewList(list)
+    setReviewFilter('all')
+  }
+  for (const event of events) counts[event.review ?? 'unreviewed']++
+  const visibleEvents = reviewFilter === 'all'
+    ? events
+    : events.filter(event => (event.review ?? 'unreviewed') === reviewFilter)
 
   return (
     <>
@@ -461,13 +482,16 @@ export default function Heatmap({ imageRef }) {
                     <th scope="row">{name}</th>
                     <td>{zone.observed_seconds.toLocaleString()}</td>
                     <td>
-                      {zone.visits ? (
+                      {zone.visits || zone.no_visit_clips.length ? (
                         <button
                           type="button"
                           className="camera-btn"
                           aria-expanded={expanded === name}
                           aria-label={`Recordings for ${name}, ${zone.visits} visits`}
-                          onClick={() => setExpanded(expanded === name ? null : name)}
+                          onClick={() => {
+                            setExpanded(expanded === name ? null : name)
+                            selectList(zone.visits ? 'events' : 'no_visit_clips')
+                          }}
                         >
                           {zone.visits.toLocaleString()} {expanded === name ? '▴' : '▾'}
                         </button>
@@ -477,24 +501,50 @@ export default function Heatmap({ imageRef }) {
                   {expanded === name && (
                     <tr>
                       <td colSpan={3}>
+                        {zone.no_visit_clips.length > 0 && (
+                          <div className="heatmap-visits">
+                            {zone.visits > 0 && (
+                              <label>
+                                <input type="checkbox" checked={wholeClips}
+                                  onChange={e => selectList(e.target.checked ? 'no_visit_clips' : 'events')} />
+                                Show clips without detected visits ({zone.no_visit_clips.length})
+                              </label>
+                            )}
+                            {wholeClips && <p>Watch the full clip. Choose Missed visit if a rabbit visited {name} at least once.</p>}
+                          </div>
+                        )}
+                        <div className="heatmap-row heatmap-filter">
+                          <span role="status">{events.length - counts.unreviewed} of {events.length} reviewed</span>
+                          <select
+                            className="camera-btn"
+                            aria-label={`Filter ${itemLabel} for ${name} by review`}
+                            value={reviewFilter}
+                            onChange={e => setReviewFilter(e.target.value)}
+                          >
+                            <option value="all">All {itemLabel} ({events.length})</option>
+                            {Object.entries(options).map(([value, label]) => (
+                              <option key={value} value={value}>{label} ({counts[value]})</option>
+                            ))}
+                          </select>
+                        </div>
                         <div className="heatmap-visits">
-                          <p>Clip time (UTC) and visit range. Opens in a new tab.</p>
-                          <p>{zone.events.filter(event => event.review).length} of {zone.visits} reviewed. Reviews leave counts unchanged.</p>
-                          {zone.events.map(({ id, clip, time, start, end, review }) => (
+                          <p>Reviews leave detector totals unchanged. Clip times are UTC. Links open in a new tab.</p>
+                          {!visibleEvents.length && <p role="status">No {itemLabel} match this filter.</p>}
+                          {visibleEvents.map(({ id, clip, time, start, end, review }) => (
                             <div className="heatmap-visit" key={id}>
-                              <a href={`/recordings/${encodeURIComponent(clip)}#t=${start}`}
+                              <a href={`/recordings/${encodeURIComponent(clip)}#t=${start ?? 0}`}
                                  target="_blank" rel="noopener noreferrer">
                                 <span>Play {time}</span>
-                                <span>{start.toFixed(1)} to {end.toFixed(1)} s</span>
+                                <span>{wholeClips ? 'Full clip' : `${start.toFixed(1)} to ${end.toFixed(1)} s`}</span>
                               </a>
                               <select
                                 className="camera-btn"
-                                aria-label={`Review ${name} at ${time}, ${start} seconds`}
+                                aria-label={`Review ${name} at ${time}, ${wholeClips ? 'full clip' : `${start} seconds`}`}
                                 value={review ?? 'unreviewed'}
                                 disabled={saving !== null}
                                 onChange={e => saveReview(name, id, e.target.value)}
                               >
-                                {Object.entries(reviews).map(([value, label]) => (
+                                {Object.entries(options).map(([value, label]) => (
                                   <option key={value} value={value}>
                                     {saving === id && value === (review ?? 'unreviewed') ? 'Saving...' : label}
                                   </option>
@@ -570,6 +620,7 @@ export default function Heatmap({ imageRef }) {
         .heatmap-trends caption { overflow-wrap: anywhere; }
         .heatmap-trends progress { width: clamp(30px, 10vw, 120px); margin-right: 6px; accent-color: var(--accent); }
         .heatmap-trends td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .heatmap-filter { flex-wrap: wrap; gap: 4px; }
         .heatmap-visits { max-height: 240px; overflow-y: auto; text-align: left; }
         .heatmap-visits p { color: var(--text-secondary); margin: 6px 0; }
         .heatmap-visit {

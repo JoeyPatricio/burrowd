@@ -84,7 +84,7 @@ def trends(day: date, zones, periodic: bool):
 
 def daily(day: date, zones):
     stamp = model_stamp()
-    totals = {name: {"observed_seconds": 0, "events": []} for name in zones}
+    totals = {name: {"observed_seconds": 0, "events": [], "no_visit_clips": []} for name in zones}
     clips = []
     total = failed = 0
     for captured, path, stat in sorted(recordings(day)):
@@ -100,13 +100,17 @@ def daily(day: date, zones):
         clips.append({"clip": path.name, "samples": samples})
         for name, summary in summarize(samples, zones).items():
             totals[name]["observed_seconds"] += summary["observed_seconds"]
+            # A changed recording, detector or rectangle needs a fresh review.
+            key = [cache.stem, name, zones[name]]
+            recording = {"clip": path.name, "time": captured.strftime("%H:%M:%S")}
+            if samples and not summary["visits"]:
+                totals[name]["no_visit_clips"].append({
+                    **recording, "id": hashlib.sha256(json.dumps(key).encode()).hexdigest(),
+                })
             for start, end in summary["visits"]:
-                # A changed recording, detector or rectangle needs a fresh review.
-                key = json.dumps([cache.stem, name, zones[name], start, end])
                 totals[name]["events"].append({
-                    "id": hashlib.sha256(key.encode()).hexdigest(),
-                    "clip": path.name, "time": captured.strftime("%H:%M:%S"),
-                    "start": start, "end": end,
+                    **recording, "start": start, "end": end,
+                    "id": hashlib.sha256(json.dumps([*key, start, end]).encode()).hexdigest(),
                 })
     for zone in totals.values():
         zone["visits"] = len(zone["events"])

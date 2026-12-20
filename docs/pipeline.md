@@ -226,10 +226,22 @@ tab at the first detected sample. Playback continues past the visit.
 
 After watching the clip, select **Correct**, **False positive** or
 **Uncertain** beside the visit. Choose **Unreviewed** to clear the decision.
+Open **All visits** to see counts by review status for the selected zone
+and day. Select **Unreviewed** to work through the remaining clips. Each
+visit leaves the filtered list after its review saves. Choose
+**False positive** to replay rejected visits.
+
+Select **Show clips without detected visits** to check for misses in that
+zone. If the visit count is zero, select **0** to open this list directly.
+Only processed clips with samples appear. Watch the entire recording and
+choose **No visit**, **Missed visit** or **Uncertain**. Each decision covers
+one clip, even if several visits were missed. This list excludes clips with
+a detected visit, so it cannot measure overall visit recall.
+
 The server saves each change in `data/visit-reviews.json`. Reviews apply to
-one recording, detector version, zone rectangle and visit interval. A change
-to any of these can bring the visit back as unreviewed. Reviews leave the
-heatmap, visit counts and training labels unchanged.
+one recording, detector version, zone rectangle and, for detected visits,
+one visit interval. Changing any of these can reset the review status.
+Reviews leave the heatmap, visit counts and training labels unchanged.
 
 Choose **Show 7-day trends** and select a zone. The table ends on the
 selected UTC day. Each percentage divides the zone's observed seconds by

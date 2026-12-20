@@ -186,6 +186,19 @@ def test_private_heatmaps(client: TestClient) -> None:
                   and week[1] == {"day": "2026-01-02", "processed": 1, "total": 1,
                                   "sampled_seconds": 0.4, "zones": {"tray": 0}}
                   and combined["sampled_seconds"] == 1.2 and combined["zones"]["tray"] == 0.8)
+            tray = client.get(day, headers=hdr).json()["zones"]["tray"]
+            [negative] = tray["no_visit_clips"]
+            negative_url = review.format(negative["id"])
+            check("Offer only clips without visits for missed visit review",
+                  negative["clip"] == periodic.name and negative["review"] is None
+                  and client.put(negative_url, headers=hdr, json={"review": "correct"}).status_code == 422
+                  and client.put(review.format(tray["events"][0]["id"]), headers=hdr,
+                                 json={"review": "missed_visit"}).status_code == 422)
+            client.put(negative_url, headers=hdr, json={"review": "missed_visit"}).raise_for_status()
+            updated = client.get(day, headers=hdr).json()["zones"]["tray"]
+            check("Keep missed visit reports separate from detector totals",
+                  updated["no_visit_clips"][0]["review"] == "missed_visit"
+                  and updated["visits"] == 2 and updated["observed_seconds"] == 0.8)
             periodic.unlink()
             client.put(zones, headers=hdr, json={}).raise_for_status()
             heatmaps.index_recordings()
