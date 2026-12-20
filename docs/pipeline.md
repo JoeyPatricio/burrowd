@@ -224,6 +224,13 @@ Select a visit count to see clip times in UTC and the start and end
 offsets in each recording. Select **Play** to open the recording in a new
 tab at the first detected sample. Playback continues past the visit.
 
+After watching the clip, select **Correct**, **False positive** or
+**Uncertain** beside the visit. Choose **Unreviewed** to clear the decision.
+The server saves each change in `data/visit-reviews.json`. Reviews apply to
+one recording, detector version, zone rectangle and visit interval. A change
+to any of these can bring the visit back as unreviewed. Reviews leave the
+heatmap, visit counts and training labels unchanged.
+
 The [Pi timer](../deploy/pi/README.md#7-start-the-server-and-agent) caches
 detections in `data/heatmaps/`, skipping imports and holdout clips.
 The worker processes up to five clips per run, newest first. It drops

@@ -410,6 +410,7 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [x] Draw zones and view a heatmap of offline samples on the private camera page.
 - [x] Save zones and calculate daily heatmaps and visit counts from recordings.
 - [x] Link daily zone visits to their start times in recordings.
+- [x] Save and clear per-visit reviews on the private heatmap.
 - [ ] Measure missed visits, false visits and track breaks.
 
 ## Improve behavior recognition

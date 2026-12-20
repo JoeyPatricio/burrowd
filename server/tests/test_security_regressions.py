@@ -131,10 +131,11 @@ def test_private_heatmaps(client: TestClient) -> None:
     """Saved zones and cached detections stay private and independent."""
     zones = "/api/stream/zones"
     day = "/api/stream/heatmap?day=2026-01-02"
+    review = "/api/stream/heatmap/reviews/{}?day=2026-01-02"
     hdr = {"X-Agent-Token": AGENT_TOKEN}
     check("Require authentication for zones and heatmaps",
           client.get(zones).status_code == client.put(zones, json={}).status_code
-          == client.get(day).status_code == 401)
+          == client.get(day).status_code == client.put(review.format("unknown")).status_code == 401)
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         model = root / "rabbit.onnx"
@@ -143,6 +144,7 @@ def test_private_heatmaps(client: TestClient) -> None:
         clip.touch()
         os.utime(clip, (1, 1))
         with (patch.multiple(heatmaps, CACHE=root / "heatmaps", MODEL=model, RECORDINGS_DIR=root,
+                             review_store=heatmaps.create_store(root, "visit-reviews.json", {}),
                              zone_store=heatmaps.create_store(root, "zones.json", {})),
               patch.object(heatmaps, "RabbitDetector"), patch.object(heatmaps, "analyze") as analyze):
             analyze.return_value = {"samples": [[i, [[0, 0, 0.3, 0.3]]] for i in (4, 5, 10, 11)]}
@@ -153,11 +155,23 @@ def test_private_heatmaps(client: TestClient) -> None:
             check("Reject inverted zones without losing saved rectangles",
                   bad.status_code == 422 and client.get(zones, headers=hdr).json() == rectangle)
             tray = client.get(day, headers=hdr).json()["zones"]["tray"]
+            url = review.format(tray["events"][0]["id"])
+            for event in tray["events"]:
+                del event["id"], event["review"]
             check("Link distinct visits to their offsets in the same recording",
                   tray["observed_seconds"] == 0.8 and tray["visits"] == 2 and tray["events"] == [
                       {"clip": clip.name, "time": "01:02:03", "start": 0.8, "end": 1.2},
                       {"clip": clip.name, "time": "01:02:03", "start": 2.0, "end": 2.4},
                   ])
+            client.put(url, headers=hdr, json={"review": "false_positive"}).raise_for_status()
+            updated = client.get(day, headers=hdr).json()["zones"]["tray"]
+            check("Review only one visit without changing counts",
+                  [e["review"] for e in updated["events"]] == ["false_positive", None]
+                  and updated["visits"] == 2 and updated["observed_seconds"] == 0.8)
+            client.put(zones, headers=hdr, json={"tray": [0, 0, 0.6, 0.6]}).raise_for_status()
+            check("Reject stale reviews after redrawing a zone",
+                  client.put(url, headers=hdr, json={"review": "correct"}).status_code == 409
+                  and client.get(day, headers=hdr).json()["zones"]["tray"]["events"][0]["review"] is None)
             client.put(zones, headers=hdr, json={}).raise_for_status()
             heatmaps.index_recordings()
             result = client.get(day, headers=hdr).json()

@@ -15,6 +15,7 @@ from scripts.zone_visits import analyze, summarize
 MODEL = MODELS_ONNX_DIR / "rabbit.onnx"
 CACHE = DATA_DIR / "heatmaps"
 zone_store = create_store(DATA_DIR, "zones.json", {})
+review_store = create_store(DATA_DIR, "visit-reviews.json", {})
 
 
 def recordings(day=None):
@@ -54,8 +55,9 @@ def daily(day: date, zones):
     total = failed = 0
     for captured, path, stat in sorted(recordings(day)):
         total += 1
+        cache = cache_path(path, stat, stamp)
         try:
-            samples = json.loads(cache_path(path, stat, stamp).read_text())
+            samples = json.loads(cache.read_text())
         except FileNotFoundError:
             continue
         if samples is None:
@@ -65,7 +67,10 @@ def daily(day: date, zones):
         for name, summary in summarize(samples, zones).items():
             totals[name]["observed_seconds"] += summary["observed_seconds"]
             for start, end in summary["visits"]:
+                # A changed recording, detector or rectangle needs a fresh review.
+                key = json.dumps([cache.stem, name, zones[name], start, end])
                 totals[name]["events"].append({
+                    "id": hashlib.sha256(key.encode()).hexdigest(),
                     "clip": path.name, "time": captured.strftime("%H:%M:%S"),
                     "start": start, "end": end,
                 })

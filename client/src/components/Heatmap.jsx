@@ -21,7 +21,10 @@ const validRow = row =>
 
 const validCount = value => Number.isInteger(value) && value >= 0
 
+const reviews = { unreviewed: 'Unreviewed', correct: 'Correct', false_positive: 'False positive', uncertain: 'Uncertain' }
+
 const validEvent = event =>
+  typeof event?.id === 'string' && (event.review === null || Object.hasOwn(reviews, event.review)) &&
   typeof event?.clip === 'string' && typeof event.time === 'string' &&
   Number.isFinite(event.start) && event.start >= 0 && Number.isFinite(event.end) && event.end > event.start
 
@@ -147,6 +150,8 @@ function draw(canvas, points, img) {
 
 export default function Heatmap({ imageRef }) {
   const [day, setDay] = useState(utcToday)
+  const [saving, setSaving] = useState(null)
+  const [reviewError, setReviewError] = useState(null)
   const [expanded, setExpanded] = useState(null)
   const [daily, setDaily] = useState(null)
   const [data, setData] = useState(null)
@@ -170,6 +175,7 @@ export default function Heatmap({ imageRef }) {
     const controller = new AbortController()
     pending.current = controller
     setFileName(name)
+    setReviewError(null)
     setExpanded(null)
     setDaily(null)
     setData(null)
@@ -196,6 +202,33 @@ export default function Heatmap({ imageRef }) {
       if (!signal.aborted) setError('Could not load the heatmap for this day. Use Refresh to try again.')
     } finally {
       if (!signal.aborted) setLoading(false)
+    }
+  }
+
+  const saveReview = async (name, id, review) => {
+    setSaving(id)
+    setReviewError(null)
+    try {
+      const res = await fetch(`/api/stream/heatmap/reviews/${id}?day=${day}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ review }),
+      })
+      if (!res.ok) {
+        setReviewError({ id, message: res.status === 409 ? 'Visit changed. Refresh the heatmap.' : 'Review failed. Try again.' })
+        return
+      }
+      const saved = await res.json()
+      setDaily(current => {
+        if (current !== daily) return current
+        const zone = current.zones[name]
+        const events = zone.events.map(event => event.id === id ? { ...event, review: saved.review } : event)
+        return { ...current, zones: { ...current.zones, [name]: { ...zone, events } } }
+      })
+    } catch {
+      setReviewError({ id, message: 'Could not confirm the review. Refresh to check.' })
+    } finally {
+      setSaving(null)
     }
   }
 
@@ -248,9 +281,10 @@ export default function Heatmap({ imageRef }) {
             type="date"
             value={day}
             max={utcToday()}
+            disabled={saving !== null}
             onChange={e => loadDay(e.target.value)}
           />
-          <button type="button" className="camera-btn" onClick={() => loadDay(day)}>
+          <button type="button" className="camera-btn" disabled={saving !== null} onClick={() => loadDay(day)}>
             {fileName ? 'Show day' : 'Refresh'}
           </button>
         </div>
@@ -361,12 +395,29 @@ export default function Heatmap({ imageRef }) {
                       <td colSpan={3}>
                         <div className="heatmap-visits">
                           <p>Clip time (UTC) and visit range. Opens in a new tab.</p>
-                          {zone.events.map(({ clip, time, start, end }) => (
-                            <a key={`${clip}-${start}`} href={`/recordings/${encodeURIComponent(clip)}#t=${start}`}
-                               target="_blank" rel="noopener noreferrer">
-                              <span>Play {time}</span>
-                              <span>{start.toFixed(1)} to {end.toFixed(1)} s</span>
-                            </a>
+                          <p>{zone.events.filter(event => event.review).length} of {zone.visits} reviewed. Reviews leave counts unchanged.</p>
+                          {zone.events.map(({ id, clip, time, start, end, review }) => (
+                            <div className="heatmap-visit" key={id}>
+                              <a href={`/recordings/${encodeURIComponent(clip)}#t=${start}`}
+                                 target="_blank" rel="noopener noreferrer">
+                                <span>Play {time}</span>
+                                <span>{start.toFixed(1)} to {end.toFixed(1)} s</span>
+                              </a>
+                              <select
+                                className="camera-btn"
+                                aria-label={`Review ${name} at ${time}, ${start} seconds`}
+                                value={review ?? 'unreviewed'}
+                                disabled={saving !== null}
+                                onChange={e => saveReview(name, id, e.target.value)}
+                              >
+                                {Object.entries(reviews).map(([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {saving === id && value === (review ?? 'unreviewed') ? 'Saving...' : label}
+                                  </option>
+                                ))}
+                              </select>
+                              {reviewError?.id === id && <span role="alert" className="heatmap-error">{reviewError.message}</span>}
+                            </div>
                           ))}
                         </div>
                       </td>
@@ -429,8 +480,19 @@ export default function Heatmap({ imageRef }) {
 
         .heatmap-visits { max-height: 240px; overflow-y: auto; text-align: left; }
         .heatmap-visits p { color: var(--text-secondary); margin: 6px 0; }
-        .heatmap-visits a {
+        .heatmap-visit {
           display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 4px 12px;
+          border-top: 1px solid var(--border);
+        }
+        .heatmap-visit select { min-height: 44px; }
+        .heatmap-visits a {
+          flex: 1 0 110px;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 4px;
           justify-content: space-between;
           padding: 12px 4px;
           color: inherit;
