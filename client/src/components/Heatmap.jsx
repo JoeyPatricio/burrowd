@@ -333,7 +333,7 @@ export default function Heatmap({ imageRef }) {
               {zones.map(([name, zone]) => (
                 <tr key={name}>
                   <th scope="row">{name}</th>
-                  <td>{Math.round(zone.observed_seconds).toLocaleString()}</td>
+                  <td>{zone.observed_seconds.toLocaleString()}</td>
                   <td>{zone.visits.toLocaleString()}</td>
                 </tr>
               ))}
@@ -343,8 +343,9 @@ export default function Heatmap({ imageRef }) {
 
         {daily && (
           <p className="heatmap-note">
-            Sampled seconds are estimated from frames in recorded clips. This is not continuous
-            monitoring, so activity outside those clips is not counted.
+            Each clip starts a new visit count, even if a rabbit stayed in place between clips.
+            Sampled seconds count only detected time in recorded visits. Overlapping zones can
+            count the same time.
           </p>
         )}
 

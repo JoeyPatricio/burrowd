@@ -30,6 +30,26 @@ and none of the other 28 frames in that sample. These frames informed
 the cutoff. Two of 23 older validation frames also fell below it.
 Low detail alone cannot identify glare.
 
+### Bowl area review (December 19 UTC)
+
+The Pi reported 22 bowl visits and 169.0 sampled seconds in 112 clips
+through 23:32 UTC. This review used the saved rectangle
+`[0.23, 0.46, 0.36, 0.63]`. The earlier timing check below used a wider
+rectangle. I checked the first, middle and last detected samples of each
+visit. A rabbit was visible in the bowl area in 21 visits. The remaining
+visit at 05:08:13 was a person's foot. No reviewed visit showed only the
+cat in the zone. Reviewing positive clips cannot measure missed visits.
+
+Three visits had just two positive samples. Dropping them would remove
+the foot and real passes at 05:06:37 and 14:47:01. Moving the right edge
+from 0.36 to 0.35 reduced observed time to 113.8 seconds. Four clips lost
+all visits and the remaining 18 produced 20 visits. Keep the current
+rectangle and minimum of two detections until more examples are available.
+
+Six periodic clips from 08:46 to 10:16 each showed a rabbit resting
+beside the bowl for all 12 sampled seconds. The gaps hide whether the
+rabbit left and returned. These counts cannot establish feeding frequency.
+
 ### Zone entry and exit timing (December 19)
 
 Both models found all seven provisional visits in the first eight motion
@@ -386,7 +406,7 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [x] Add configurable room zones for offline analysis.
 - [x] Estimate shared zone visits and observed time in short clips.
 - [x] Check entry and exit timing on separate clips with movement between zones.
-- [ ] Review more short passes near the bowl, including people and the cat, before filtering visits.
+- [x] Review more short passes near the bowl, including people and the cat, before filtering visits.
 - [x] Draw zones and view a heatmap of offline samples on the private camera page.
 - [x] Save zones and calculate daily heatmaps and visit counts from recordings.
 - [ ] Link daily timelines to recordings.
