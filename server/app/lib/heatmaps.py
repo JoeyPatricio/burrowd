@@ -3,14 +3,14 @@ import hashlib
 import json
 import logging
 import time
-from datetime import date
+from datetime import date, timedelta
 
 from app.config import DATA_DIR, MODELS_ONNX_DIR, RECORDINGS_DIR
 from app.lib import holdout
 from app.lib.json_store import create_store
 from app.lib.recording_name import is_recording_filename
 from inference.detector import RabbitDetector
-from scripts.zone_visits import analyze, summarize
+from scripts.zone_visits import FPS, analyze, summarize
 
 MODEL = MODELS_ONNX_DIR / "rabbit.onnx"
 CACHE = DATA_DIR / "heatmaps"
@@ -45,11 +45,45 @@ def cache_path(path, stat, model_stamp):
     return CACHE / (hashlib.sha256(key.encode()).hexdigest() + ".json")
 
 
-def daily(day: date, zones):
+def model_stamp():
     try:
-        stamp = MODEL.stat().st_mtime_ns
+        return MODEL.stat().st_mtime_ns
     except FileNotFoundError:
-        stamp = None
+        return None
+
+
+def trends(day: date, zones, periodic: bool):
+    stamp = model_stamp()
+    days = {
+        day - timedelta(days=i): {
+            "total": 0, "processed": 0, "sampled_seconds": 0,
+            "zones": dict.fromkeys(zones, 0),
+        }
+        for i in range(min(7, day.toordinal()))
+    }
+    for captured, path, stat in recordings():
+        row = days.get(captured.date())
+        if row is None or (periodic and not path.name.startswith("recording-periodic-")):
+            continue
+        row["total"] += 1
+        try:
+            samples = json.loads(cache_path(path, stat, stamp).read_text())
+        except FileNotFoundError:
+            continue
+        if samples is None:
+            continue
+        row["processed"] += 1
+        row["sampled_seconds"] += len(samples) / FPS
+        for name, summary in summarize(samples, zones).items():
+            row["zones"][name] += summary["observed_seconds"]
+    for row in days.values():
+        row["sampled_seconds"] = round(row["sampled_seconds"], 1)
+        row["zones"] = {name: round(seconds, 1) for name, seconds in row["zones"].items()}
+    return [{"day": d.isoformat(), **row} for d, row in days.items()]
+
+
+def daily(day: date, zones):
+    stamp = model_stamp()
     totals = {name: {"observed_seconds": 0, "events": []} for name in zones}
     clips = []
     total = failed = 0

@@ -140,6 +140,13 @@ async def heatmap(day: date):
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/heatmap/trends")
+async def heatmap_trends(day: date, periodic: bool = True):
+    zones = await heatmaps.zone_store.read()
+    rows = await asyncio.to_thread(heatmaps.trends, day, zones, periodic)
+    return JSONResponse(rows, headers={"Cache-Control": "no-store"})
+
+
 @router.put("/heatmap/reviews/{event_id}")
 async def review_visit(event_id: str, day: date,
                        review: Literal["correct", "false_positive", "uncertain", "unreviewed"] = Body(embed=True)):

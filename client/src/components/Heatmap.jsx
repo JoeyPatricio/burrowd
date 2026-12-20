@@ -148,6 +148,90 @@ function draw(canvas, points, img) {
   )
 }
 
+function ZoneTrends({ day, names }) {
+  const [open, setOpen] = useState(false)
+  const [zone, setZone] = useState(names[0])
+  const [periodic, setPeriodic] = useState(true)
+  const [rows, setRows] = useState(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setRows(null)
+    setFailed(false)
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/stream/heatmap/trends?day=${day}&periodic=${periodic}`, { signal })
+        if (!res.ok) throw new Error('Could not load trends')
+        const week = await res.json()
+        if (!Array.isArray(week) || !week.every(row => names.every(name => Number.isFinite(row.zones[name])))) {
+          throw new Error('Zone list changed')
+        }
+        if (!signal.aborted) setRows(week)
+      } catch {
+        if (!signal.aborted) setFailed(true)
+      }
+    }
+    load()
+    return () => controller.abort()
+  }, [day, open, periodic])
+
+  return (
+    <section className="heatmap-trends">
+      <button type="button" className="camera-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide' : 'Show'} 7-day trends
+      </button>
+      {open && (
+        <>
+          <div className="heatmap-row heatmap-load">
+            <select aria-label="Trend zone" className="camera-btn" value={zone} onChange={e => setZone(e.target.value)}>
+              {names.map(name => <option key={name}>{name}</option>)}
+            </select>
+            <label>
+              <input type="checkbox" checked={periodic} onChange={e => setPeriodic(e.target.checked)} /> Scheduled clips only
+            </label>
+          </div>
+          {failed ? <p role="alert">Could not load trends. Refresh the heatmap to retry.</p> : !rows ? (
+            <p role="status">Loading trends...</p>
+          ) : (
+            <table className="heatmap-zones">
+              <caption>Share of sampled time in {zone}</caption>
+              <thead>
+                <tr><th>Day (UTC)</th><th>Clips used</th><th>Sampled</th><th>In zone</th></tr>
+              </thead>
+              <tbody>
+                {rows.map(row => {
+                  const seconds = row.sampled_seconds
+                  const share = seconds ? row.zones[zone] / seconds : null
+                  return (
+                    <tr key={row.day}>
+                      <th scope="row">{row.day.slice(5)}</th>
+                      <td>{row.processed} / {row.total}</td>
+                      <td>{seconds.toLocaleString()} s</td>
+                      <td>{share === null ? 'No data' : (
+                        <>
+                          <progress aria-label={`Occupancy on ${row.day}`} value={share} max={1} />
+                          {(100 * share).toFixed(1)}%
+                        </>
+                      )}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+          <p className="heatmap-note">
+            Pending and failed clips are excluded. Short samples may miss activity.
+            {!periodic && ' Motion-triggered clips favor active periods.'}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
 export default function Heatmap({ imageRef }) {
   const [day, setDay] = useState(utcToday)
   const [saving, setSaving] = useState(null)
@@ -429,6 +513,8 @@ export default function Heatmap({ imageRef }) {
           </table>
         )}
 
+        {zones.length > 0 && <ZoneTrends day={day} names={Object.keys(daily.zones)} />}
+
         {daily && (
           <p className="heatmap-note">
             Each clip starts a new visit count, even if a rabbit stayed in place between clips.
@@ -478,6 +564,12 @@ export default function Heatmap({ imageRef }) {
         .heatmap-zones th:first-child { text-align: left; overflow-wrap: anywhere; }
         .heatmap-zones thead th { color: var(--text-secondary); font-size: 11px; }
 
+        .heatmap-trends { margin-top: 12px; font-size: 12px; }
+        .heatmap-trends .heatmap-load { flex-wrap: wrap; }
+        .heatmap-trends select { max-width: 100%; }
+        .heatmap-trends caption { overflow-wrap: anywhere; }
+        .heatmap-trends progress { width: clamp(30px, 10vw, 120px); margin-right: 6px; accent-color: var(--accent); }
+        .heatmap-trends td { font-variant-numeric: tabular-nums; white-space: nowrap; }
         .heatmap-visits { max-height: 240px; overflow-y: auto; text-align: left; }
         .heatmap-visits p { color: var(--text-secondary); margin: 6px 0; }
         .heatmap-visit {

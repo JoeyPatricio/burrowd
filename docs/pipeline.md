@@ -231,6 +231,17 @@ one recording, detector version, zone rectangle and visit interval. A change
 to any of these can bring the visit back as unreviewed. Reviews leave the
 heatmap, visit counts and training labels unchanged.
 
+Choose **Show 7-day trends** and select a zone. The table ends on the
+selected UTC day. Each percentage divides the zone's observed seconds by
+the sampled seconds in processed clips, including frames without detections.
+A day with no usable samples shows **No data**. The clip column compares
+usable recordings with the total eligible for that day.
+
+**Scheduled clips only** starts checked because motion recording favors
+activity. Clear it to include motion and other eligible clips. Compare
+days with similar coverage and camera positions. The same rabbit can
+appear in overlapping zones, so percentages need not add up to 100%.
+
 The [Pi timer](../deploy/pi/README.md#7-start-the-server-and-agent) caches
 detections in `data/heatmaps/`, skipping imports and holdout clips.
 The worker processes up to five clips per run, newest first. It drops

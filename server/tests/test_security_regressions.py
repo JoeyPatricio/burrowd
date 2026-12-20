@@ -131,11 +131,13 @@ def test_private_heatmaps(client: TestClient) -> None:
     """Saved zones and cached detections stay private and independent."""
     zones = "/api/stream/zones"
     day = "/api/stream/heatmap?day=2026-01-02"
+    trends = "/api/stream/heatmap/trends?day=2026-01-03"
     review = "/api/stream/heatmap/reviews/{}?day=2026-01-02"
     hdr = {"X-Agent-Token": AGENT_TOKEN}
     check("Require authentication for zones and heatmaps",
           client.get(zones).status_code == client.put(zones, json={}).status_code
-          == client.get(day).status_code == client.put(review.format("unknown")).status_code == 401)
+          == client.get(day).status_code == client.get(trends).status_code
+          == client.put(review.format("unknown")).status_code == 401)
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         model = root / "rabbit.onnx"
@@ -172,11 +174,24 @@ def test_private_heatmaps(client: TestClient) -> None:
             check("Reject stale reviews after redrawing a zone",
                   client.put(url, headers=hdr, json={"review": "correct"}).status_code == 409
                   and client.get(day, headers=hdr).json()["zones"]["tray"]["events"][0]["review"] is None)
+            periodic = root / "recording-periodic-2026-01-02T02-02-03-000Z.webm"
+            periodic.touch()
+            os.utime(periodic, (1, 1))
+            analyze.return_value = {"samples": [[0, []], [7, []]]}
+            heatmaps.index_recordings()
+            week = client.get(trends, headers=hdr).json()
+            combined = client.get(trends + "&periodic=false", headers=hdr).json()[1]
+            check("Distinguish missing footage from empty samples and exclude video gaps",
+                  len(week) == 7 and week[0]["sampled_seconds"] == 0
+                  and week[1] == {"day": "2026-01-02", "processed": 1, "total": 1,
+                                  "sampled_seconds": 0.4, "zones": {"tray": 0}}
+                  and combined["sampled_seconds"] == 1.2 and combined["zones"]["tray"] == 0.8)
+            periodic.unlink()
             client.put(zones, headers=hdr, json={}).raise_for_status()
             heatmaps.index_recordings()
             result = client.get(day, headers=hdr).json()
             check("Clear zones without rerunning inference",
-                  result["zones"] == {} and len(result["clips"]) == analyze.call_count == 1)
+                  result["zones"] == {} and len(result["clips"]) == 1 and analyze.call_count == 2)
             clip.unlink()
             heatmaps.index_recordings()
             check("Remove stale samples", not list(heatmaps.CACHE.iterdir()))
