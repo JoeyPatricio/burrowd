@@ -220,6 +220,9 @@ stores the current layout in `data/zones.json`. **View heatmap** shows
 the selected UTC day's recordings. Choose **Refresh** to check progress.
 Brighter areas have more detected box bottom centers. Visit counts restart
 at each clip boundary. Sampled seconds exclude gaps between clips.
+Select a visit count to see clip times in UTC and the start and end
+offsets in each recording. Select **Play** to open the recording in a new
+tab at the first detected sample. Playback continues past the visit.
 
 The [Pi timer](../deploy/pi/README.md#7-start-the-server-and-agent) caches
 detections in `data/heatmaps/`, skipping imports and holdout clips.

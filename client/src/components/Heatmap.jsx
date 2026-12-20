@@ -21,8 +21,13 @@ const validRow = row =>
 
 const validCount = value => Number.isInteger(value) && value >= 0
 
+const validEvent = event =>
+  typeof event?.clip === 'string' && typeof event.time === 'string' &&
+  Number.isFinite(event.start) && event.start >= 0 && Number.isFinite(event.end) && event.end > event.start
+
 const validZone = zone =>
-  Number.isFinite(zone?.observed_seconds) && zone.observed_seconds >= 0 && validCount(zone.visits)
+  Number.isFinite(zone?.observed_seconds) && zone.observed_seconds >= 0 && validCount(zone.visits) &&
+  Array.isArray(zone.events) && zone.events.length === zone.visits && zone.events.every(validEvent)
 
 const validDaily = (body, day) =>
   body?.day === day && Array.isArray(body.clips) && body.clips.every(validRow) &&
@@ -142,6 +147,7 @@ function draw(canvas, points, img) {
 
 export default function Heatmap({ imageRef }) {
   const [day, setDay] = useState(utcToday)
+  const [expanded, setExpanded] = useState(null)
   const [daily, setDaily] = useState(null)
   const [data, setData] = useState(null)
   const [fileName, setFileName] = useState('') // set only while showing a local file
@@ -164,6 +170,7 @@ export default function Heatmap({ imageRef }) {
     const controller = new AbortController()
     pending.current = controller
     setFileName(name)
+    setExpanded(null)
     setDaily(null)
     setData(null)
     setError('')
@@ -331,11 +338,41 @@ export default function Heatmap({ imageRef }) {
             </thead>
             <tbody>
               {zones.map(([name, zone]) => (
-                <tr key={name}>
-                  <th scope="row">{name}</th>
-                  <td>{zone.observed_seconds.toLocaleString()}</td>
-                  <td>{zone.visits.toLocaleString()}</td>
-                </tr>
+                <React.Fragment key={name}>
+                  <tr>
+                    <th scope="row">{name}</th>
+                    <td>{zone.observed_seconds.toLocaleString()}</td>
+                    <td>
+                      {zone.visits ? (
+                        <button
+                          type="button"
+                          className="camera-btn"
+                          aria-expanded={expanded === name}
+                          aria-label={`Recordings for ${name}, ${zone.visits} visits`}
+                          onClick={() => setExpanded(expanded === name ? null : name)}
+                        >
+                          {zone.visits.toLocaleString()} {expanded === name ? '▴' : '▾'}
+                        </button>
+                      ) : 0}
+                    </td>
+                  </tr>
+                  {expanded === name && (
+                    <tr>
+                      <td colSpan={3}>
+                        <div className="heatmap-visits">
+                          <p>Clip time (UTC) and visit range. Opens in a new tab.</p>
+                          {zone.events.map(({ clip, time, start, end }) => (
+                            <a key={`${clip}-${start}`} href={`/recordings/${encodeURIComponent(clip)}#t=${start}`}
+                               target="_blank" rel="noopener noreferrer">
+                              <span>Play {time}</span>
+                              <span>{start.toFixed(1)} to {end.toFixed(1)} s</span>
+                            </a>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
               ))}
             </tbody>
           </table>
@@ -389,6 +426,16 @@ export default function Heatmap({ imageRef }) {
         }
         .heatmap-zones th:first-child { text-align: left; overflow-wrap: anywhere; }
         .heatmap-zones thead th { color: var(--text-secondary); font-size: 11px; }
+
+        .heatmap-visits { max-height: 240px; overflow-y: auto; text-align: left; }
+        .heatmap-visits p { color: var(--text-secondary); margin: 6px 0; }
+        .heatmap-visits a {
+          display: flex;
+          justify-content: space-between;
+          padding: 12px 4px;
+          color: inherit;
+          font-variant-numeric: tabular-nums;
+        }
 
         .heatmap-canvas {
           display: block;

@@ -145,15 +145,19 @@ def test_private_heatmaps(client: TestClient) -> None:
         with (patch.multiple(heatmaps, CACHE=root / "heatmaps", MODEL=model, RECORDINGS_DIR=root,
                              zone_store=heatmaps.create_store(root, "zones.json", {})),
               patch.object(heatmaps, "RabbitDetector"), patch.object(heatmaps, "analyze") as analyze):
-            analyze.return_value = {"samples": [[i, [[0, 0, 0.3, 0.3]]] for i in range(2)]}
+            analyze.return_value = {"samples": [[i, [[0, 0, 0.3, 0.3]]] for i in (4, 5, 10, 11)]}
             heatmaps.index_recordings()
             rectangle = {"tray": [0, 0, 0.5, 0.5]}
             client.put(zones, headers=hdr, json=rectangle).raise_for_status()
             bad = client.put(zones, headers=hdr, json={"tray": [1, 1, 0, 0]})
             check("Reject inverted zones without losing saved rectangles",
                   bad.status_code == 422 and client.get(zones, headers=hdr).json() == rectangle)
-            check("Count one visit across two samples",
-                  client.get(day, headers=hdr).json()["zones"]["tray"] == {"observed_seconds": 0.4, "visits": 1})
+            tray = client.get(day, headers=hdr).json()["zones"]["tray"]
+            check("Link distinct visits to their offsets in the same recording",
+                  tray["observed_seconds"] == 0.8 and tray["visits"] == 2 and tray["events"] == [
+                      {"clip": clip.name, "time": "01:02:03", "start": 0.8, "end": 1.2},
+                      {"clip": clip.name, "time": "01:02:03", "start": 2.0, "end": 2.4},
+                  ])
             client.put(zones, headers=hdr, json={}).raise_for_status()
             heatmaps.index_recordings()
             result = client.get(day, headers=hdr).json()

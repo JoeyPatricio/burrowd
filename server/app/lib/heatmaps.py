@@ -49,10 +49,10 @@ def daily(day: date, zones):
         stamp = MODEL.stat().st_mtime_ns
     except FileNotFoundError:
         stamp = None
-    totals = {name: {"observed_seconds": 0, "visits": 0} for name in zones}
+    totals = {name: {"observed_seconds": 0, "events": []} for name in zones}
     clips = []
     total = failed = 0
-    for _, path, stat in sorted(recordings(day)):
+    for captured, path, stat in sorted(recordings(day)):
         total += 1
         try:
             samples = json.loads(cache_path(path, stat, stamp).read_text())
@@ -64,8 +64,13 @@ def daily(day: date, zones):
         clips.append({"clip": path.name, "samples": samples})
         for name, summary in summarize(samples, zones).items():
             totals[name]["observed_seconds"] += summary["observed_seconds"]
-            totals[name]["visits"] += len(summary["visits"])
+            for start, end in summary["visits"]:
+                totals[name]["events"].append({
+                    "clip": path.name, "time": captured.strftime("%H:%M:%S"),
+                    "start": start, "end": end,
+                })
     for zone in totals.values():
+        zone["visits"] = len(zone["events"])
         zone["observed_seconds"] = round(zone["observed_seconds"], 1)
     return {"day": day.isoformat(), "available": stamp is not None, "total": total,
             "failed": failed, "clips": clips, "zones": totals}
