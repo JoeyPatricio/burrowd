@@ -158,7 +158,9 @@ export default function DemoView({ onLogin }) {
 
       {/* Admin login */}
       <footer className="demo-footer">
-        {!showLogin ? (
+        {!onLogin ? (
+          <a className="demo-login-link" href="/">Return to dashboard</a>
+        ) : !showLogin ? (
           <button className="demo-login-link" onClick={() => setShowLogin(true)}>
             Owner login
           </button>

@@ -26,10 +26,11 @@ const PRESET_HINT = [8.0, 6.0, 4.5, 3.5, 2.5, 2.0, 1.5, 1.0, 0.7, 0.4]
 
 const fmtGb = bytes => (bytes < 0 ? '—' : `${(bytes / 1024 ** 3).toFixed(1)} GB`)
 
-export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
+export default function ClippingPanel({ clippingOn, onToggle, disabled, onClipSaved }) {
   const [state, setState]   = useState(null)  // full /api/monitor payload
   const [usage, setUsage]   = useState(null)  // /api/recordings/usage
   const [trace, setTrace]   = useState([])    // recent motion levels
+  const [saveError, setSaveError] = useState(false)
   const [open, setOpen]     = useState(false)
   const saveTimer   = useRef(null)
   const pendingSave = useRef({})   // edits not yet POSTed, merged not replaced
@@ -107,13 +108,15 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
-        if (res.ok) {
-          const next = await res.json()
-          // Only adopt the server's copy if nothing new was typed while this
-          // request was in flight; the server owns the mapped threshold.
-          if (Object.keys(pendingSave.current).length === 0) setState(next)
-        }
-      } catch { /* the next poll re-syncs */ }
+        if (!res.ok) throw new Error()
+        setSaveError(false)
+        const next = await res.json()
+        // Only adopt the server's copy if nothing new was typed while this
+        // request was in flight; the server owns the mapped threshold.
+        if (Object.keys(pendingSave.current).length === 0) setState(next)
+      } catch {
+        setSaveError(true)
+      }
       settleUntil.current = Date.now() + 1000
     }
 
@@ -150,7 +153,7 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
 
   return (
     <div className={`clip-panel ${clippingOn ? 'clip-active' : ''}`}>
-      <button className="clip-head" onClick={() => setOpen(o => !o)}>
+      <button aria-expanded={open} className="clip-head" onClick={() => setOpen(o => !o)}>
         <span className="clip-title">Clipping Mode</span>
         <span className={`clip-state ${clippingOn ? 'on' : ''}`}>
           {clippingOn ? (dryRun ? 'DRY RUN' : 'HARVESTING') : 'off'}
@@ -161,22 +164,30 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
         <span className="clip-chevron">{open ? '▾' : '▸'}</span>
       </button>
 
+      {saveError && <div role="alert" className="clip-banner">Couldn’t save clipping settings. Check the values and try again.</div>}
       {stopped && (
         <div className="clip-banner">
           <span>Stopped automatically: {stopped}</span>
-          <button className="clip-rearm" onClick={onToggle}>Resume</button>
+          <button className="clip-rearm" disabled={disabled} onClick={onToggle}>Resume</button>
         </div>
       )}
 
       {clippingOn && !stopped && (
         <div className="clip-notice">
-          Behavior predictions, email alerts and label suggestions are paused while
-          harvesting — the classifier isn't running. A quiet Activity Log is expected.
+          {dryRun ? 'Dry run is active. No training clips will be saved.' : 'Collecting unlabeled clips when motion crosses the threshold.'}
         </div>
       )}
 
       {open && (
         <div className="clip-body">
+          {!stopped && (
+            <div className="clip-field">
+              <button className="camera-btn" onClick={onToggle} disabled={disabled}>
+                {clippingOn ? 'Stop clipping' : 'Start clipping'}
+              </button>
+              {!clippingOn && <div className="clip-hint">Clipping pauses predictions and email alerts.</div>}
+            </div>
+          )}
           {/* ── Live motion trace ─────────────────────────────────────── */}
           <div className="clip-field">
             <div className="clip-label">
@@ -206,7 +217,7 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
               <span className="clip-value">{sensitivity} / 10 → motion ≥ {threshold.toFixed(1)}</span>
             </div>
             <input
-              type="range" min="1" max="10" step="1" value={sensitivity}
+              type="range" aria-label="Sensitivity" min="1" max="10" step="1" value={sensitivity}
               onChange={e => {
                 const n = Number(e.target.value)
                 save({ clippingSensitivity: n, clippingMotionThreshold: PRESET_HINT[n - 1] })
@@ -222,7 +233,7 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
               <span className="clip-value">{cooldown}s between clips</span>
             </div>
             <input
-              type="range" min="4" max="120" step="1" value={cooldown}
+              type="range" aria-label="Cooldown in seconds" min="4" max="120" step="1" value={cooldown}
               onChange={e => save({ clippingCooldownSec: Number(e.target.value) })}
             />
             <div className="clip-hint">
@@ -268,7 +279,6 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
           background: var(--bg-card);
           border: 1px solid var(--border);
           border-radius: var(--radius);
-          margin-top: 16px;
           overflow: hidden;
         }
         .clip-active { border-color: #ffb34766; }
@@ -288,7 +298,7 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
           text-align: left;
         }
         .clip-head:hover { background: var(--bg-card-hover); }
-        .clip-title { flex-shrink: 0; }
+        .clip-title { flex-shrink: 0; font: 500 14px var(--ui); }
         .clip-state {
           font-family: var(--font-mono);
           font-size: 10px;
@@ -406,6 +416,7 @@ export default function ClippingPanel({ clippingOn, onToggle, onClipSaved }) {
         .clip-bar-fill.danger { background: var(--red); }
         @media (max-width: 640px) {
           .clip-head, .clip-label, .clip-banner { flex-wrap: wrap; }
+          .clip-head { gap: 6px; padding: 12px 10px; }
           .clip-label { gap: 4px 12px; }
           .clip-field input[type="range"], .clip-check, .clip-rearm { min-height: 44px; }
         }

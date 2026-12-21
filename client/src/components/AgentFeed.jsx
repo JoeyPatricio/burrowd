@@ -16,10 +16,10 @@ const warnings = {
  * Live MJPEG view from the headless camera agent, with the agent's latest
  * prediction overlaid. Replaces the browser-webcam view when the agent runs.
  */
-export default function AgentFeed({ live, health, detector, onClipSaved }) {
+export default function AgentFeed({ live, health, detector, unavailable, latest, onClipSaved }) {
   const imageRef = useRef(null)
   const [referenceError, setReferenceError] = useState(false)
-  const warning = live ? warnings[health?.issue] : 'Camera offline'
+  const warning = live && warnings[health?.issue]
   const resetReference = async () => {
     try {
       const response = await fetch('/api/stream/reference', { method: 'POST' })
@@ -29,7 +29,12 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
     }
   }
   const [boxes, setBoxes] = useState(false)
-  const [latest, setLatest]     = useState(null) // { label, confidence, time }
+  const [previewFailed, setPreviewFailed] = useState(false)
+  useEffect(() => {
+    if (!previewFailed || !live) return
+    const retry = setTimeout(() => setPreviewFailed(false), 5000)
+    return () => clearTimeout(retry)
+  }, [previewFailed, live])
   const [recording, setRecording] = useState(false)
   const [flash, setFlash]       = useState('')
   // Two fullscreen modes: native (desktop, Android) and a CSS overlay fallback
@@ -82,57 +87,52 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
     }
   }
 
-  // Poll the prediction feed for the newest entry
-  useEffect(() => {
-    const poll = () =>
-      fetch('/api/predictions')
-        .then(r => r.json())
-        .then(d => {
-          const ev = (d.events || []).at(-1)
-          if (ev) setLatest(ev)
-        })
-        .catch(() => {})
-    poll()
-    const id = setInterval(poll, 3000)
-    return () => clearInterval(id)
-  }, [])
-
+  const predictedAt = latest && new Date(latest.time)
+  const today = predictedAt && predictedAt.toDateString() === new Date().toDateString()
   const base = latest ? latest.label.replace('ml_', '') : null
 
   return (
     <>
     <div className={`agent-feed${cssFull ? ' css-full' : ''}`} ref={containerRef}>
-      <img ref={imageRef} className="agent-stream" src={boxes && detector ? '/api/stream/live?boxes=true' : '/api/stream/live'}
+      {!previewFailed && <img ref={imageRef} className="agent-stream" src={boxes && detector ? '/api/stream/live?boxes=true' : '/api/stream/live'}
         alt="Live bunny cam (agent)" onError={() => {
           if (boxes) {
             setBoxes(false)
             setFlash('Rabbit detection unavailable')
             setTimeout(() => setFlash(''), 2500)
+          } else {
+            setPreviewFailed(true)
           }
-        }} />
+        }} />}
 
-      <div className="agent-badge">
-        {live && <span className="agent-dot" />}
-        {detector ? (
-          <button type="button" aria-pressed={boxes} onClick={() => setBoxes(!boxes)}>
-            {boxes ? 'Hide boxes' : 'Show boxes'}
-          </button>
-        ) : live ? 'AGENT LIVE' : 'OFFLINE'}
-      </div>
+      {live && !previewFailed ? (
+        <div className="agent-badge"><span className="agent-dot" /> Live</div>
+      ) : (
+        <div className="agent-offline" role="status">
+          {unavailable ? 'Camera status unavailable' : live === false ? 'Camera offline'
+            : previewFailed ? 'Preview unavailable. Retrying…' : 'Connecting…'}
+          {live === false && <small>Waiting for new frames</small>}
+        </div>
+      )}
 
-      <button className="agent-record-btn" onClick={recordNow} disabled={recording} title="Save the last ~12s as a clip">
+      <button className="agent-record-btn" onClick={recordNow} disabled={recording || !live} title="Save the most recent finished segment">
         <span className="agent-record-dot" />
-        {recording ? 'Saving…' : 'Record'}
+        {recording ? 'Saving…' : 'Save clip'}
       </button>
 
-      {flash && <div className="agent-flash">{flash}</div>}
+      {flash && <div className="agent-flash" role="status">{flash}</div>}
 
-      {latest && (
+      {latest && !previewFailed && (
         <div className="agent-pred" style={{ borderColor: BASE_COLOR[base] }}>
           <span className="agent-pred-label" style={{ color: BASE_COLOR[base] }}>
             {PHRASE[base] ?? base}
           </span>
-          <span className="agent-pred-conf">{latest.confidence}%</span>
+          <span className="agent-pred-conf">
+            {latest.confidence != null && `${latest.confidence}% `}
+            at {predictedAt.toLocaleString([], {
+              ...(!today && { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit',
+            })}
+          </span>
         </div>
       )}
 
@@ -156,8 +156,9 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
           border: 1px solid var(--border);
           border-radius: var(--radius);
           color: var(--text-secondary);
-          font-size: 11px;
-          padding: 5px 12px;
+          font: 500 13px var(--ui);
+          min-height: 36px;
+          padding: 6px 12px;
           transition: all 0.15s;
         }
         .camera-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--accent); }
@@ -207,56 +208,36 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
           display: block;
         }
 
-        .agent-badge {
+        .agent-badge, .agent-record-btn, .agent-fs-btn {
           position: absolute;
-          top: 12px;
-          left: 12px;
-          background: rgba(15, 13, 10, 0.75);
-          backdrop-filter: blur(6px);
-          border: 1px solid var(--border);
-          border-radius: 4px;
-          padding: 3px 8px;
-          font-size: 10px;
-          letter-spacing: 0.15em;
-          color: var(--text-secondary);
           display: flex;
           align-items: center;
-          gap: 5px;
-        }
-
-        .agent-badge button {
-          background: none;
-          border: 0;
+          gap: 8px;
+          padding: 9px 12px;
+          background: rgba(15, 13, 10, 0.78);
+          backdrop-filter: blur(6px);
+          border: 1px solid #ffffff30;
+          border-radius: 9px;
           color: white;
-          cursor: pointer;
-          font: inherit;
-          padding: 5px;
+          font: 500 13px var(--ui);
         }
+        .agent-badge { top: 12px; left: 12px; padding: 7px 12px; }
+        .agent-record-btn { top: 12px; right: 12px; }
+        .agent-fs-btn { bottom: 12px; right: 12px; }
+        .agent-offline {
+          position: absolute;
+          inset: 0;
+          display: grid;
+          place-content: center;
+          text-align: center;
+          background: var(--bg-surface);
+          font: 600 22px var(--font-display);
+        }
+        .agent-offline small { margin-top: 4px; color: var(--text-secondary); font: 14px var(--ui); }
         .agent-dot {
           width: 6px; height: 6px; border-radius: 50%;
           background: #7dff7d;
-          animation: agent-blink 1.4s ease-in-out infinite;
-        }
-        @keyframes agent-blink { 0%,100%{opacity:1} 50%{opacity:.3} }
-
-        .agent-record-btn {
-          position: absolute;
-          top: 12px;
-          right: 12px;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          background: rgba(15, 13, 10, 0.78);
-          backdrop-filter: blur(6px);
-          border: 1px solid var(--border);
-          border-radius: 6px;
-          padding: 5px 12px;
-          font-size: 11px;
-          color: var(--text-secondary);
-          cursor: pointer;
-          font-family: var(--font-display);
-          letter-spacing: 0.04em;
-          transition: all 0.15s;
+          box-shadow: 0 0 0 3px #7dff7d22;
         }
         .agent-record-btn:hover:not(:disabled) { border-color: var(--red); color: #fff; }
         .agent-record-btn:disabled { opacity: 0.6; cursor: default; }
@@ -264,14 +245,14 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
 
         .agent-flash {
           position: absolute;
-          top: 46px;
+          top: 58px;
           right: 12px;
           background: rgba(15, 13, 10, 0.85);
           border: 1px solid var(--border);
           border-radius: 5px;
           padding: 4px 10px;
-          font-size: 11px;
-          color: var(--text-secondary);
+          font: 14px var(--ui);
+          color: white;
         }
 
         .agent-pred {
@@ -287,38 +268,9 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
           align-items: baseline;
           gap: 8px;
         }
-        .agent-pred-label {
-          font-family: var(--font-display);
-          font-size: 15px;
-          font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-        }
-        .agent-pred-conf {
-          font-size: 11px;
-          color: var(--text-muted);
-          font-family: var(--font-mono);
-        }
+        .agent-pred-label { font: 500 14px var(--ui); }
+        .agent-pred-conf { color: #e1dacf; font: 12px var(--ui); }
 
-        .agent-fs-btn {
-          position: absolute;
-          bottom: 12px;
-          right: 12px;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          background: rgba(15, 13, 10, 0.78);
-          backdrop-filter: blur(6px);
-          border: 1px solid var(--border);
-          border-radius: 6px;
-          padding: 5px 12px;
-          font-size: 11px;
-          color: var(--text-secondary);
-          cursor: pointer;
-          font-family: var(--font-display);
-          letter-spacing: 0.04em;
-          transition: all 0.15s;
-        }
         .agent-fs-btn:hover { border-color: var(--accent); color: #fff; }
         .agent-fs-btn svg { display: block; }
 
@@ -352,6 +304,11 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
         /* On phones the labels would crowd the frame, so show icons only */
         @media (max-width: 540px) {
           .agent-fs-text { display: none; }
+          .camera-tools .detail { width: 100%; font-size: 11px; }
+          .camera-tools .detail:empty { display: none; }
+          .camera-tools > .camera-btn { flex: 1; font-size: 12px; padding: 4px; }
+          .camera-tools .camera-warning { width: 100%; }
+          .agent-pred { flex-direction: column; }
           .agent-fs-btn,
           .agent-record-btn { padding: 7px 10px; }
         }
@@ -378,11 +335,16 @@ export default function AgentFeed({ live, health, detector, onClipSaved }) {
     <div className="camera-tools">
       {warning && <span className="camera-warning" role="status">{warning}</span>}
       <span className="detail" title="Average edge strength. Compare the same view under similar lighting.">
-        {live && health?.detail != null && `Detail ${health.detail.toFixed(1)}`}
+        {live && health?.detail != null && `Image detail ${health.detail.toFixed(1)}`}
       </span>
       {live && health?.issue === 'view_changed' && (
         <button type="button" className="camera-btn" onClick={resetReference}>
           {referenceError ? 'Reset failed. Retry' : 'Use current view'}
+        </button>
+      )}
+      {detector && (
+        <button className="camera-btn" disabled={!live || previewFailed} aria-pressed={boxes} onClick={() => setBoxes(!boxes)}>
+          {boxes ? 'Hide boxes' : 'Show boxes'}
         </button>
       )}
       <ZoneEditor imageRef={imageRef} />

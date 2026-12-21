@@ -1,3 +1,4 @@
+import ClipPreview from "./ClipPreview.jsx";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { ALL_CODES, LABELS, LABEL_META, KEY_TO_LABEL } from "../labels";
 
@@ -458,58 +459,6 @@ function formatDate(isoStr) {
 function formatSize(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-// ── Lazy filmstrip thumbnail ──────────────────────────────────────────
-// Mounting a <video> for every clip is what froze the studio: with a few
-// hundred recordings the browser opened that many media pipelines at once,
-// each demuxing a ~1 MB webm on the main thread. A thumb now only carries a
-// src while it is on (or near) screen, so at most a screenful decodes at a time.
-
-// Retention policy for a filmstrip thumbnail: hold a decoded <video> only
-// while the thumb is on (or near) screen, and drop it otherwise. Strict, so
-// memory stays flat no matter how many clips accumulate.
-//
-// Anti-thrash is handled by the observer's rootMargin rather than by an
-// intersectionRatio band. A ratio band would be dead weight here: when a
-// target is not intersecting its ratio is exactly 0, and the observer's
-// default threshold of [0] only fires on the crossing into and out of
-// intersection — it never reports intermediate ratios to test against.
-function shouldHoldVideo(entry) {
-  return Boolean(entry && entry.isIntersecting);
-}
-
-function StripThumb({ filename, onClick }) {
-  const holderRef = useRef(null);
-  const [holding, setHolding] = useState(false);
-
-  useEffect(() => {
-    const el = holderRef.current;
-    if (!el) return;
-    // rootMargin pre-loads a little above/below the fold so scrolling the
-    // strip doesn't show a wall of empty placeholders.
-    const io = new IntersectionObserver(
-      ([entry]) => setHolding(shouldHoldVideo(entry)),
-      { rootMargin: "300px 0px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  return (
-    <div ref={holderRef} className="strip-video-holder" onClick={onClick}>
-      {holding ? (
-        <video
-          muted
-          preload="metadata"
-          src={`/recordings/${filename}#t=0.5`}
-          className="strip-video"
-        />
-      ) : (
-        <div className="strip-video strip-video-placeholder" />
-      )}
-    </div>
-  );
 }
 
 function ClipReview({ seed, coder, onClose, onSaved }) {
@@ -982,7 +931,7 @@ export default function LabelingStudio() {
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e) => {
-      if (review || e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+      if (review || e.target.closest("input, button, select, summary, dialog")) return;
       const byKey = KEY_TO_LABEL[e.key];
       if (byKey) applyLabel(byKey);
       if (e.key === "ArrowRight" || e.key === "d")
@@ -1115,48 +1064,46 @@ export default function LabelingStudio() {
         </div>
       )}
 
-      {/* ── Per-class progress ──────────────────────────────────────────── */}
-      {/* Replaces the single stacked bar: a thin class has to be visible
-          while coding, when a targeted harvest can still fix it. */}
-      <div className="class-progress">
-        {ALL_CODES.map((id) => {
-          const isModelClass = LABELS.includes(id);
-          const thin = !reliabilityMode && isModelClass && counts[id] < MIN_CLASS_CLIPS;
-          return (
-            <div
-              key={id}
-              className={`class-row ${thin ? "class-thin" : ""}`}
-              title={
-                thin
-                  ? `${LABEL_META[id].name}: ${counts[id]} clips. 5-fold grouped CV needs at least ${MIN_CLASS_CLIPS} capture groups per class, so it will refuse this one`
-                  : `${LABEL_META[id].name}: ${counts[id]} clips`
-              }
-            >
-              <span className="class-name" style={{ color: LABEL_META[id].color }}>
-                {LABEL_META[id].short}
-              </span>
-              <span className="class-track">
-                <span
-                  className="class-fill"
-                  style={{
-                    background: LABEL_META[id].color,
-                    width: `${(counts[id] / maxCount) * 100}%`,
-                  }}
-                />
-              </span>
-              <span className="class-count">
-                {counts[id]}
-                {thin && " !"}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <div className="progress-label">
-        {pctDone}% {reliabilityMode ? "re-coded" : "labeled"}, {labeledCount} /{" "}
-        {totalCount} clips
-        {!reliabilityMode && uncertainCount > 0 && ` · ${uncertainCount} flagged uncertain`}
-      </div>
+      <details className="class-details" open={window.innerWidth > 640}>
+        <summary>
+          {pctDone}% {reliabilityMode ? "re-coded" : "labeled"} ({labeledCount} / {totalCount} clips)
+          {!reliabilityMode && uncertainCount > 0 && `, ${uncertainCount} uncertain`}
+        </summary>
+        <div className="class-progress">
+          {ALL_CODES.map((id) => {
+            const isModelClass = LABELS.includes(id);
+            const thin = !reliabilityMode && isModelClass && counts[id] < MIN_CLASS_CLIPS;
+            return (
+              <div
+                key={id}
+                className={`class-row ${thin ? "class-thin" : ""}`}
+                title={
+                  thin
+                    ? `${LABEL_META[id].name}: ${counts[id]} clips. 5-fold grouped CV needs at least ${MIN_CLASS_CLIPS} capture groups per class, so it will refuse this one`
+                    : `${LABEL_META[id].name}: ${counts[id]} clips`
+                }
+              >
+                <span className="class-name" style={{ color: LABEL_META[id].color }}>
+                  {LABEL_META[id].short}
+                </span>
+                <span className="class-track">
+                  <span
+                    className="class-fill"
+                    style={{
+                      background: LABEL_META[id].color,
+                      width: `${(counts[id] / maxCount) * 100}%`,
+                    }}
+                  />
+                </span>
+                <span className="class-count">
+                  {counts[id]}
+                  {thin && " !"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </details>
 
       {/* ── Filter tabs ─────────────────────────────────────────────────── */}
       {!reliabilityMode && (
@@ -1164,6 +1111,7 @@ export default function LabelingStudio() {
           {["all", "unlabeled", "uncertain", ...ALL_CODES].map((f) => (
             <button
               key={f}
+              aria-pressed={filter === f}
               className={`filter-tab ${filter === f ? "active" : ""}`}
               onClick={() => setFilter(f)}
             >
@@ -1249,6 +1197,7 @@ export default function LabelingStudio() {
                   controls
                   loop={looping}
                   autoPlay
+                  playsInline
                   muted
                   className="player-video"
                   src={`/recordings/${current.filename}`}
@@ -1319,7 +1268,7 @@ export default function LabelingStudio() {
             {/* Agent suggestion — a prediction awaiting review, not a saved label */}
             {currentSuggestion && (
               <div className="suggestion-hint">
-                Agent suggests <strong>{currentSuggestion}</strong>. Label to
+                Agent suggests <strong>{LABEL_META[currentSuggestion]?.name ?? currentSuggestion}</strong>. Label to
                 confirm or correct.
               </div>
             )}
@@ -1435,10 +1384,10 @@ export default function LabelingStudio() {
                   }
                 >
                   {/* Thumbnail — clicking selects the clip */}
-                  <StripThumb
-                    filename={r.filename}
-                    onClick={() => setIndex(i)}
-                  />
+                  <button className="strip-video-holder" onClick={() => setIndex(i)}
+                    aria-label={`Select clip ${i + 1}`} aria-pressed={i === index}>
+                    <ClipPreview filename={r.filename} />
+                  </button>
 
                   {/* Label badge */}
                   {lbl && (
@@ -1662,11 +1611,13 @@ export default function LabelingStudio() {
         .class-thin .class-count { color: var(--red); font-weight: 600; }
         .class-thin .class-track { outline: 1px solid var(--red-dim); }
 
-        .progress-label {
-          font-size: 11px;
-          color: var(--text-muted);
-          text-align: right;
+        .class-details summary {
+          cursor: pointer;
+          color: var(--text-secondary);
+          font: 500 14px/40px var(--ui);
         }
+        .class-details summary::marker { color: var(--accent); }
+        .class-details summary:focus-visible { outline: 2px solid var(--accent); }
 
         /* Filter tabs */
         .filter-tabs {
@@ -2135,14 +2086,9 @@ export default function LabelingStudio() {
         .strip-video-holder {
           display: block;
           width: 100%;
-        }
-
-        .strip-video-placeholder {
           background: var(--bg-card-hover);
-          border: 1px solid var(--border);
         }
-
-        .strip-video {
+        .strip-video-holder video {
           width: 100%;
           aspect-ratio: 16 / 9;
           object-fit: cover;

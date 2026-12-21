@@ -81,13 +81,15 @@ Owner login, and enter your dashboard password.
 
 ## Collect and label clips
 
-1. Open Camera and enable Clipping Mode to save motion-triggered clips.
+1. Under Camera, expand Clipping Mode and select Start clipping to collect
+   training clips on motion. This pauses behavior predictions and alerts.
+   Settings also controls monitoring, email alerts and clipping.
    Use the dry run and motion trace to adjust sensitivity. By default,
    capture stops at 500 unlabeled clips or when free space falls below 10 GB.
 2. In Label Studio, press `1` through `7` to [assign a behavior](docs/ethogram.md)
    or `0` for `out_of_view`.
-3. In Highlights, select Show to publish a clip. Resting and out-of-view
-   clips stay private.
+3. In Highlights, watch the recording before selecting Make public and
+   confirming with Publish clip. Resting and out-of-view clips stay private.
 
 ## Development
 

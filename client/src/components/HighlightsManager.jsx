@@ -1,28 +1,28 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { LABEL_COLOR as BASE_COLOR } from '../labels.js'
+import ClipPreview from './ClipPreview.jsx'
+import { LABEL_COLOR as BASE_COLOR, LABEL_NAME } from '../labels.js'
 
-const labelDisplay = (l) => (l ? l.charAt(0).toUpperCase() + l.slice(1) : '')
 const fmtDate = (iso) =>
   new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-/**
- * HighlightsManager
- * Owner-only tool to curate the public front page. Clips stay private until
- * the owner explicitly selects Show, and Hide removes them from the homepage.
- */
 export default function HighlightsManager() {
   const [items, setItems]   = useState([])
+  const [failed, setFailed] = useState(false)
+  const [saveError, setSaveError] = useState(null)
+  const [confirming, setConfirming] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy]     = useState(null) // filename currently toggling
 
   const load = useCallback(async () => {
     setLoading(true)
+    setFailed(false)
     try {
       const res = await fetch('/api/highlights')
+      if (!res.ok) throw new Error()
       const { highlights } = await res.json()
       setItems(highlights || [])
-    } catch (err) {
-      console.error('Failed to load highlights:', err)
+    } catch {
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -33,8 +33,7 @@ export default function HighlightsManager() {
   const toggle = async (item) => {
     const next = !item.hidden
     setBusy(item.filename)
-    // optimistic
-    setItems(prev => prev.map(i => i.filename === item.filename ? { ...i, hidden: next } : i))
+    setSaveError(null)
     try {
       const res = await fetch(`/api/highlights/${item.filename}`, {
         method: 'POST',
@@ -42,9 +41,10 @@ export default function HighlightsManager() {
         body: JSON.stringify({ hidden: next }),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    } catch (err) {
-      console.error('Toggle failed:', err)
-      setItems(prev => prev.map(i => i.filename === item.filename ? { ...i, hidden: !next } : i)) // revert
+      setItems(prev => prev.map(i => i.filename === item.filename ? { ...i, hidden: next } : i))
+      setConfirming(null)
+    } catch {
+      setSaveError(item.filename)
     } finally {
       setBusy(null)
     }
@@ -57,27 +57,24 @@ export default function HighlightsManager() {
     <div className="hl">
       <div className="hl-head">
         <div>
-          <div className="hl-title">Homepage Highlights</div>
-          <p className="hl-sub">
-            Choose which clips appear on your <a href="/" target="_blank" rel="noreferrer">public front page</a>.
-            Clips are hidden by default. Select Show to make a clip public,
-            or Hide to remove it from the public page.
-          </p>
+          <h1 className="hl-title">Homepage highlights</h1>
+          <p className="hl-sub">Clips start private. Watch the full recording for people or personal details before sharing it on the public homepage.</p>
         </div>
-        <div className="hl-stats">
+        <a className="camera-btn" href="/?preview" target="_blank" rel="noreferrer">Preview homepage</a>
+        {!failed && !loading && <div className="hl-stats" role="status">
           <span className="hl-stat hl-stat-shown">{shownCount} public</span>
-          <span className="hl-stat hl-stat-hidden">{hiddenCount} hidden</span>
-        </div>
+          <span className="hl-stat hl-stat-hidden">{hiddenCount} private</span>
+        </div>}
       </div>
 
       {loading && <div className="hl-empty">Loading…</div>}
 
-      {!loading && items.length === 0 && (
+      {failed && <p role="alert">Couldn’t load highlights. <button className="camera-btn" onClick={load}>Retry</button></p>}
+      {!failed && !loading && items.length === 0 && (
         <div className="hl-empty">
           <p>No highlight clips yet.</p>
           <p className="hl-empty-sub">
-            Label some clips as anything other than resting in Label Studio
-            and they'll appear here, ready to feature.
+            Label clips in Label Studio to see them here. Resting and out-of-view clips stay private.
           </p>
         </div>
       )}
@@ -87,24 +84,32 @@ export default function HighlightsManager() {
           {items.map(item => {
             const color = BASE_COLOR[item.label] ?? 'var(--text-muted)'
             return (
-              <div key={item.filename} className={`hl-card ${item.hidden ? 'is-hidden' : ''}`}>
-                <div className="hl-thumb" style={{ borderColor: color + '66' }}>
-                  <video muted preload="metadata" src={`/recordings/${item.filename}#t=0.5`} />
-                  <span className="hl-badge" style={{ color, borderColor: color + '88' }}>
-                    {labelDisplay(item.label)}
-                  </span>
-                  {item.hidden && <div className="hl-hidden-veil">Hidden</div>}
-                </div>
+              <div key={item.filename} className="hl-card">
                 <div className="hl-meta">
-                  <span className="hl-date">{fmtDate(item.createdAt)}</span>
-                  <button
-                    className={`hl-toggle ${item.hidden ? 'show' : 'hide'}`}
-                    onClick={() => toggle(item)}
-                    disabled={busy === item.filename}
-                  >
-                    {item.hidden ? 'Show' : 'Hide'}
-                  </button>
+                  <span style={{ color }}>{LABEL_NAME[item.label] ?? item.label}</span>
+                  <span className={item.hidden ? 'hl-private' : 'hl-public'}>{item.hidden ? 'Private' : 'Public'}</span>
                 </div>
+                <ClipPreview filename={item.filename} controls />
+                {confirming === item.filename ? (
+                  <>
+                    <p>Anyone who visits the homepage can watch this recording.</p>
+                    <div className="hl-meta">
+                      <button className="camera-btn" disabled={!!busy} onClick={() => setConfirming(null)}>Cancel</button>
+                      <button className="camera-btn" disabled={!!busy} onClick={() => toggle(item)}>
+                        {busy === item.filename ? 'Publishing…' : 'Publish clip'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="hl-meta">
+                    <time dateTime={item.createdAt}>{fmtDate(item.createdAt)}</time>
+                    <button className="camera-btn" disabled={!!busy}
+                      onClick={() => item.hidden ? setConfirming(item.filename) : toggle(item)}>
+                      {item.hidden ? 'Make public' : busy === item.filename ? 'Hiding…' : 'Make private'}
+                    </button>
+                  </div>
+                )}
+                {saveError === item.filename && <p role="alert">Couldn’t confirm visibility. Refresh to check before trying again.</p>}
               </div>
             )
           })}
@@ -112,95 +117,44 @@ export default function HighlightsManager() {
       )}
 
       <style>{`
-        .hl { padding: 20px 28px; display: flex; flex-direction: column; gap: 16px; }
-
-        .hl-head {
+        .hl {
+          width: min(92%, 1480px);
+          margin: 24px auto;
+          font: 14px/1.6 var(--ui);
+        }
+        .hl-head, .hl-meta, .hl-stats {
           display: flex;
           justify-content: space-between;
-          align-items: flex-start;
-          gap: 16px;
+          align-items: center;
+          gap: 8px;
           flex-wrap: wrap;
         }
-        .hl-title { font-family: var(--font-display); font-size: 18px; color: var(--text-primary); }
-        .hl-sub {
-          font-size: 12px; color: var(--text-muted); max-width: 560px; margin-top: 4px; line-height: 1.5;
+        .hl-head { margin-bottom: 20px; gap: 14px; }
+        .hl-head a { display: inline-flex; align-items: center; text-decoration: none; }
+        .hl-head > div:first-child { margin-right: auto; }
+        .hl-title { font: 600 24px var(--font-display); }
+        .hl-sub { color: var(--text-secondary); max-width: 580px; margin-top: 8px; }
+        .hl-stat { padding: 4px 12px; border-radius: 99px; border: 1px solid var(--border-light); }
+        .hl-stat-shown, .hl-public { color: var(--green); }
+        .hl-private, .hl-stat-hidden, .hl-meta time, .hl-empty-sub { color: var(--text-muted); }
+        .hl-empty, .hl-card {
+          padding: 14px;
+          border-radius: var(--radius-lg);
+          background: var(--bg-surface);
+          border: 1px solid var(--border);
         }
-        .hl-sub a { color: var(--accent); text-decoration: none; }
-        .hl-sub a:hover { text-decoration: underline; }
-
-        .hl-stats { display: flex; gap: 8px; flex-shrink: 0; }
-        .hl-stat {
-          font-size: 11px; font-family: var(--font-mono);
-          padding: 4px 10px; border-radius: 99px; border: 1px solid var(--border);
-          white-space: nowrap;
-        }
-        .hl-stat-shown  { color: var(--green); border-color: #7ab87a55; }
-        .hl-stat-hidden { color: var(--text-muted); }
-
-        .hl-empty {
-          display: flex; flex-direction: column; align-items: center; justify-content: center;
-          gap: 8px; padding: 60px 20px; color: var(--text-muted); font-size: 13px; text-align: center;
-        }
-        .hl-empty-sub { font-size: 11px; max-width: 360px; }
-
+        .hl-empty { text-align: center; padding: 36px 14px; }
         .hl-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-          gap: 14px;
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+          align-items: start;
+          gap: 16px;
         }
-
-        .hl-card { display: flex; flex-direction: column; gap: 6px; transition: opacity 0.15s; }
-        .hl-card.is-hidden { opacity: 0.55; }
-
-        .hl-thumb {
-          position: relative;
-          border: 1px solid var(--border);
-          border-radius: var(--radius);
-          overflow: hidden;
-        }
-        .hl-thumb video {
-          width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block;
-        }
-
-        .hl-badge {
-          position: absolute; top: 6px; left: 6px;
-          font-size: 9px; font-family: var(--font-display);
-          letter-spacing: 0.05em; text-transform: uppercase;
-          background: rgba(10,10,10,0.78); border: 1px solid; border-radius: 3px;
-          padding: 1px 6px;
-        }
-
-        .hl-hidden-veil {
-          position: absolute; inset: 0;
-          display: flex; align-items: center; justify-content: center;
-          background: rgba(10,8,6,0.55);
-          color: var(--text-secondary);
-          font-family: var(--font-display); font-size: 13px; letter-spacing: 0.1em;
-          text-transform: uppercase;
-        }
-
-        .hl-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-        .hl-date { font-size: 10px; color: var(--text-muted); }
-
-        .hl-toggle {
-          font-size: 11px; font-family: var(--font-mono);
-          padding: 4px 10px; border-radius: var(--radius);
-          border: 1px solid var(--border); background: var(--bg-card);
-          color: var(--text-secondary); cursor: pointer; transition: all 0.15s;
-          white-space: nowrap;
-        }
-        .hl-toggle:disabled { opacity: 0.5; cursor: default; }
-        .hl-toggle.hide:hover { color: var(--red); border-color: var(--red-dim); }
-        .hl-toggle.show:hover { color: var(--green); border-color: #7ab87a55; }
-
-        @media (max-width: 640px) {
-          .hl { padding: 16px 14px; }
-          .hl-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-        }
-        @media (max-width: 640px), (pointer: coarse) {
-          .hl-meta, .hl-stats { flex-wrap: wrap; }
-          .hl-toggle { min-height: 44px; }
-        }
+        .hl-card .clip-preview { margin: 10px 0; background: #000; border-radius: var(--radius); overflow: hidden; }
+        .hl-card video { display: block; width: 100%; aspect-ratio: 16 / 9; }
+        .hl-meta time { font-size: 13px; }
+        .hl-card p { margin: 10px 0; }
+        .hl-card [role=alert] { color: #f5a89e; }
       `}</style>
     </div>
   )

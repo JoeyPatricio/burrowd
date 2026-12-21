@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import ActivityLog from './components/ActivityLog.jsx'
 import RecordingGallery from './components/RecordingGallery.jsx'
 import LabelingStudio from './components/LabelingStudio.jsx'
@@ -8,37 +8,10 @@ import HighlightsManager from './components/HighlightsManager.jsx'
 import TrainingStudio from './components/TrainingStudio.jsx'
 import ClippingPanel from './components/ClippingPanel.jsx'
 
+const tabs = { camera: 'Camera', label: 'Label Studio', highlights: 'Highlights', train: 'Training' }
+
 export default function App() {
-  const [authed, setAuthed]       = useState(null) // null = checking | false | true
-  const [agentLive, setAgentLive] = useState(false)
-  const [health, setHealth] = useState(null)
-  const [detector, setDetector] = useState(false)
-  const [monitorOn, setMonitorOn] = useState(null) // null until fetched
-  const [emailOn, setEmailOn]     = useState(null)
-  const [clippingOn, setClippingOn] = useState(null)
-  const [tab, setTab]             = useState('camera') // 'camera' | 'label' | 'highlights' | 'train'
-  // Bumped whenever something saves a clip, so RecordingGallery refetches.
-  // Its effect only reruns on mount otherwise, which left saved clips invisible
-  // until a full page reload.
-  const [galleryTick, setGalleryTick] = useState(0)
-
-  // Poll whether the headless camera agent is streaming
-  useEffect(() => {
-    const poll = () =>
-      fetch('/api/stream/status')
-        .then(r => r.json())
-        .then(d => {
-          setAgentLive(!!d.live)
-          setDetector(!!d.detector)
-          setHealth(d.health ?? null)
-        })
-        .catch(() => setAgentLive(false))
-    poll()
-    const id = setInterval(poll, 5000)
-    return () => clearInterval(id)
-  }, [])
-
-  // Check admin session on load
+  const [authed, setAuthed] = useState(null)
   useEffect(() => {
     fetch('/api/auth/check')
       .then(r => r.json())
@@ -46,395 +19,247 @@ export default function App() {
       .catch(() => setAuthed(false))
   }, [])
 
-  // Monitoring + email-alert + clipping state. Re-polled so a server-side
-  // auto-stop of clipping (budget reached) shows up without a reload.
-  //
-  // A poll issued just before a toggle click resolves just after it, so
-  // applying every response would flip the button back to its old state for up
-  // to 5s before correcting itself. Ignore poll results for a moment after a
-  // write instead.
-  const settleUntil = useRef(0)
+  if (authed === null) return <div role="status" style={{ padding: 48 }}>Loading…</div>
+  if (!authed) return <DemoView onLogin={() => setAuthed(true)} />
+  if (new URLSearchParams(window.location.search).has('preview')) return <DemoView />
+  return <OwnerDashboard onLogout={() => setAuthed(false)} />
+}
+
+function OwnerDashboard({ onLogout }) {
+  const [tab, setTab] = useState('camera')
+  const [stream, setStream] = useState(null)
+  const [monitor, setMonitor] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [galleryTick, setGalleryTick] = useState(0)
+  const settings = useRef(null)
+  const [events, setEvents] = useState([])
+  const [predictionError, setPredictionError] = useState(false)
 
   useEffect(() => {
-    const poll = () =>
-      fetch('/api/monitor')
-        .then(r => r.json())
-        .then(d => {
-          if (Date.now() < settleUntil.current) return
-          setMonitorOn(!!d.enabled); setEmailOn(!!d.emailAlerts); setClippingOn(!!d.clipping)
-        })
-        .catch(() => {})
+    let active = true
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/predictions')
+        if (!res.ok) throw new Error()
+        const data = await res.json()
+        if (!active) return
+        setEvents(data.events.reverse())
+        setPredictionError(false)
+      } catch {
+        if (active) setPredictionError(true)
+      }
+    }
+    poll()
+    const id = setInterval(poll, 3000)
+    return () => { active = false; clearInterval(id) }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/stream/status')
+        if (!res.ok) throw new Error()
+        const state = await res.json()
+        if (active) setStream(state)
+      } catch {
+        if (active) setStream({ unavailable: true })
+      }
+    }
     poll()
     const id = setInterval(poll, 5000)
-    return () => clearInterval(id)
+    return () => { active = false; clearInterval(id) }
   }, [])
 
-  const toggleMonitor = useCallback(async () => {
-    const next = !monitorOn
-    settleUntil.current = Date.now() + 2000
-    setMonitorOn(next) // optimistic
+  // Ignore polls started before a settings change, even on a slow connection.
+  useEffect(() => {
+    if (saving) return
+    let active = true
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/monitor')
+        if (!res.ok) throw new Error()
+        const state = await res.json()
+        if (!active) return
+        if (typeof state.clipping !== 'boolean') {
+          onLogout()
+          return
+        }
+        setMonitor(state)
+      } catch {
+        if (active) setMonitor(undefined)
+      }
+    }
+    poll()
+    const id = setInterval(poll, 5000)
+    return () => { active = false; clearInterval(id) }
+  }, [saving, onLogout])
+
+  const toggle = async key => {
+    setSaving(true)
+    setError('')
     try {
       const res = await fetch('/api/monitor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: next }),
+        body: JSON.stringify({ [key]: !monitor[key] }),
       })
-      if (!res.ok) setMonitorOn(!next)
+      if (!res.ok) throw new Error()
+      setMonitor(await res.json())
     } catch {
-      setMonitorOn(!next)
+      setError('Could not confirm the change. Check the setting and try again.')
+    } finally {
+      setSaving(false)
     }
-  }, [monitorOn])
-
-  const toggleEmail = useCallback(async () => {
-    const next = !emailOn
-    settleUntil.current = Date.now() + 2000
-    setEmailOn(next) // optimistic
-    try {
-      const res = await fetch('/api/monitor', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emailAlerts: next }),
-      })
-      if (!res.ok) setEmailOn(!next)
-    } catch {
-      setEmailOn(!next)
-    }
-  }, [emailOn])
-
-  const toggleClipping = useCallback(async () => {
-    const next = !clippingOn
-    settleUntil.current = Date.now() + 2000
-    setClippingOn(next) // optimistic
-    try {
-      const res = await fetch('/api/monitor', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clipping: next }),
-      })
-      if (!res.ok) setClippingOn(!next)
-    } catch {
-      setClippingOn(!next)
-    }
-  }, [clippingOn])
-
-  const handleLogout = useCallback(async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
-    setAuthed(false)
-  }, [])
-
-  // ── Auth gate ───────────────────────────────────────────
-  if (authed === null) {
-    return <div style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)' }}>…</div>
   }
-  if (!authed) {
-    return <DemoView onLogin={() => setAuthed(true)} />
+
+  const logout = async () => {
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST' })
+      if (!res.ok) throw new Error()
+      onLogout()
+    } catch {
+      setError('Could not log out. Check your connection and try again.')
+    }
   }
+
+  const paused = monitor?.enabled === false ? 'Monitoring off'
+    : monitor?.clipping ? 'Clipping mode' : null
+  const refreshGallery = () => setGalleryTick(n => n + 1)
 
   return (
     <div className="app">
-      {/* Header */}
       <header className="app-header">
         <div className="header-logo">
-          <span className="logo-text">burrowd</span>
+          <svg width="30" height="34" viewBox="0 0 32 36" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M10 17C2 2 10-5 14 16h4C21-4 30 1 22 17a9 9 0 0 1 5 8c0 6-5 9-11 9S5 31 5 25a9 9 0 0 1 5-8Z"/>
+            <path d="M11 24h.1m9.8 0h.1M15 28h2" strokeLinecap="round" strokeWidth="2.6"/>
+          </svg>
+          burrowd
         </div>
-
-        <nav className="header-tabs">
-          <button
-            className={`header-tab ${tab === 'camera' ? 'tab-active' : ''}`}
-            onClick={() => setTab('camera')}
-          >
-            Camera
-          </button>
-          <button
-            className={`header-tab ${tab === 'label' ? 'tab-active' : ''}`}
-            onClick={() => setTab('label')}
-          >
-            Label Studio
-          </button>
-          <button
-            className={`header-tab ${tab === 'highlights' ? 'tab-active' : ''}`}
-            onClick={() => setTab('highlights')}
-          >
-            Highlights
-          </button>
-          <button
-            className={`header-tab ${tab === 'train' ? 'tab-active' : ''}`}
-            onClick={() => setTab('train')}
-          >
-            Training
-          </button>
+        <nav className="header-tabs" aria-label="Owner tools">
+          {Object.entries(tabs).map(([id, label]) => (
+            <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
         </nav>
-
-        <div className="header-status">
-          {monitorOn !== null && (
-            <button
-              className={`monitor-toggle ${monitorOn ? 'monitor-on' : 'monitor-off'}`}
-              onClick={toggleMonitor}
-              title={monitorOn ? 'Turn monitoring off (releases camera)' : 'Turn monitoring on'}
-            >
-              {monitorOn ? '● Monitoring ON' : '○ Monitoring OFF'}
-            </button>
-          )}
-          {emailOn !== null && (
-            <button
-              className={`monitor-toggle ${emailOn ? 'monitor-on' : 'monitor-off'}`}
-              onClick={toggleEmail}
-              title={emailOn ? 'Turn email alerts off' : 'Turn email alerts on'}
-            >
-              {emailOn ? 'Email ON' : 'Email OFF'}
-            </button>
-          )}
-          {clippingOn !== null && (
-            <button
-              className={`monitor-toggle ${clippingOn ? 'clipping-on' : 'monitor-off'}`}
-              onClick={toggleClipping}
-              title={clippingOn
-                ? 'Stop harvesting clips (restores normal monitoring)'
-                : 'Harvest unlabeled clips on motion — pauses predictions and alerts'}
-            >
-              {clippingOn ? 'Clipping ON' : 'Clipping OFF'}
-            </button>
-          )}
-          {agentLive ? (
-            <span className="status-active">● agent live</span>
-          ) : (
-            <span className="status-idle">○ idle</span>
-          )}
-          <button className="logout-btn" onClick={handleLogout} title="Log out to demo view">
-            Log out
-          </button>
-        </div>
+        <button className="settings-btn" onClick={() => settings.current.showModal()} aria-haspopup="dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+          </svg>
+          Settings
+        </button>
+        <button className="logout-btn" onClick={logout}>Log out</button>
       </header>
+
+      <dialog ref={settings} className="camera-dialog owner-settings" aria-labelledby="settings-heading">
+        <div className="settings-head">
+          <h2 id="settings-heading">Camera settings</h2>
+          <button className="camera-btn" onClick={() => settings.current.close()}>Close</button>
+        </div>
+        {monitor ? [
+          ['enabled', 'Monitoring', 'Turn off to release the camera.'],
+          ['emailAlerts', 'Email alerts', paused ? 'Alerts are paused until normal monitoring resumes.' : 'Send email when an alert is triggered.'],
+          ['clipping', 'Clipping mode', 'Collect training clips on motion. This pauses behavior predictions and alerts.'],
+        ].map(([key, title, hint]) => (
+          <button key={key} role="switch" aria-label={title} aria-checked={monitor[key]} disabled={saving}
+            className="setting-row" onClick={() => toggle(key)}>
+            <span>{title}<small>{hint}</small></span>
+            <span className="setting-switch" />
+          </button>
+        )) : <p role="status">{monitor === null ? 'Checking settings…' : 'Settings unavailable. Retrying…'}</p>}
+        {error && <p role="alert">{error}</p>}
+      </dialog>
+      {error && <p className="owner-notice" role="alert">{error}</p>}
+      {monitor === undefined && <p className="owner-notice" role="status">Monitoring status unavailable. Retrying…</p>}
+      {paused && <button className="owner-notice" onClick={() => settings.current.showModal()}>
+        {paused}. {monitor.enabled ? 'Predictions and alerts are paused.' : 'The camera is disabled.'} Open settings
+      </button>}
 
       {tab === 'label' && <LabelingStudio />}
       {tab === 'highlights' && <HighlightsManager />}
       {tab === 'train' && <TrainingStudio />}
-
-      {/* Main layout — only mounted when on camera tab */}
-      <main className="app-main" style={{ display: tab === 'camera' ? 'grid' : 'none' }}>
-        {/* Left col: agent video feed */}
-        <section className="col-main">
-          <AgentFeed live={agentLive} health={health} detector={detector} onClipSaved={() => setGalleryTick(n => n + 1)} />
-          <ClippingPanel
-            clippingOn={clippingOn}
-            onToggle={toggleClipping}
-            onClipSaved={() => setGalleryTick(n => n + 1)}
-          />
+      <main className="app-main" hidden={tab !== 'camera'}>
+        <section className="col-main" aria-label="Camera">
+          <AgentFeed live={monitor?.enabled === false ? false : stream?.live} health={stream?.health} detector={stream?.detector}
+            unavailable={stream?.unavailable} latest={monitor && !paused && !predictionError && stream?.live && events[0]} onClipSaved={refreshGallery} />
+          <ClippingPanel clippingOn={monitor?.clipping} onToggle={() => toggle('clipping')}
+            disabled={!monitor || saving} onClipSaved={refreshGallery} />
         </section>
-
-        {/* Right col: log + galleries */}
         <aside className="col-side">
-          <ActivityLog />
+          <ActivityLog events={events} failed={predictionError} paused={paused} />
           <RecordingGallery refreshTrigger={galleryTick} />
         </aside>
       </main>
-
       <style>{`
         .app {
-          display: flex;
-          flex-direction: column;
+          --text-muted: #ac9e8d;
+          --text-secondary: #c7b9a6;
+          --ui: system-ui, sans-serif;
           min-height: 100vh;
-          padding: 0 0 32px;
+          padding-bottom: 32px;
+          color-scheme: dark;
         }
-
-        /* Header */
         .app-header {
           display: flex;
           align-items: center;
-          gap: 20px;
-          padding: 0 28px;
-          border-bottom: 1px solid var(--border);
+          gap: 22px;
+          padding: 0 max(4%, (100% - 1480px) / 2);
           background: var(--bg-surface);
-          height: 52px;
+          border-bottom: 1px solid var(--border);
         }
-
-        .header-logo {
+        .header-logo, .app-header button, .settings-head, .setting-row {
           display: flex;
           align-items: center;
-          gap: 10px;
-          flex-shrink: 0;
+          gap: 8px;
         }
-
-        .header-tabs {
-          display: flex;
-          align-items: stretch;
-          gap: 0;
-          height: 100%;
-          margin-left: 8px;
-        }
-
-        .header-tab {
-          height: 100%;
-          padding: 0 18px;
-          font-size: 12px;
-          font-family: var(--font-mono);
-          letter-spacing: 0.06em;
-          color: var(--text-muted);
-          background: transparent;
-          border: none;
-          border-bottom: 2px solid transparent;
-          cursor: pointer;
-          transition: all 0.15s;
-        }
-
-        .header-tab:hover { color: var(--text-secondary); }
-
-        .tab-active {
-          color: var(--text-primary) !important;
-          border-bottom-color: var(--accent) !important;
-        }
-
-        .header-status {
-          margin-left: auto;
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-
-        .logout-btn {
+        .header-logo { font: 600 26px var(--font-display); letter-spacing: -.04em; }
+        .header-logo svg { color: var(--accent); }
+        .header-tabs { display: flex; align-self: stretch; margin-right: auto; gap: 6px; }
+        .app-header button, .setting-row {
           background: none;
-          border: 1px solid var(--border);
-          border-radius: var(--radius);
-          color: var(--text-muted);
-          font-size: 10px;
-          padding: 3px 9px;
-          cursor: pointer;
-          transition: all 0.15s;
+          color: var(--text-secondary);
+          font: 500 14px var(--ui);
+          min-height: 44px;
         }
-        .logout-btn:hover { color: var(--text-secondary); border-color: var(--border-light); }
-
-        .monitor-toggle {
-          background: none;
-          border: 1px solid;
-          border-radius: 99px;
-          font-size: 10px;
-          letter-spacing: 0.06em;
-          padding: 3px 11px;
-          cursor: pointer;
-          font-family: var(--font-display);
-          transition: all 0.15s;
-        }
-        .monitor-on  { color: #7dff7d; border-color: #7dff7d66; }
-        .monitor-on:hover  { background: #7dff7d14; }
-        /* Deliberately not the green .monitor-on — harvesting is a temporary
-           data-collection state, and it should never read as "all normal". */
-        .clipping-on { color: #ffb347; border-color: #ffb34788; }
-        .clipping-on:hover { background: #ffb34714; }
-        .monitor-off { color: var(--text-muted); border-color: var(--border); }
-        .monitor-off:hover { color: var(--text-secondary); }
-
-
-        .logo-text {
-          font-family: var(--font-display);
-          font-size: 22px;
-          font-weight: 600;
-          color: var(--text-primary);
-          letter-spacing: 0.02em;
-        }
-
-        .status-active {
-          color: var(--green);
-          font-size: 11px;
-          letter-spacing: 0.08em;
-        }
-
-        .status-idle {
-          color: var(--text-muted);
-          font-size: 11px;
-          letter-spacing: 0.08em;
-        }
-
-        /* Layout */
-        .app-main {
+        .header-tabs button { min-height: 68px; padding: 0 14px; border-bottom: 3px solid transparent; }
+        .app-header button:hover { color: var(--text-primary); }
+        .header-tabs [aria-current] { color: var(--accent); border-color: var(--accent); }
+        .app-header .settings-btn { color: var(--text-primary); }
+        .app .owner-settings { width: min(440px, 94vw); padding: 12px 20px; }
+        .settings-head, .setting-row { justify-content: space-between; padding: 8px 0 16px; }
+        .setting-row { width: 100%; border-top: 1px solid var(--border); text-align: left; padding: 18px 0; gap: 22px; color: var(--text-primary); font-size: 16px; }
+        .setting-row small { display: block; font-size: 13px; line-height: 1.5; margin-top: 4px; color: var(--text-secondary); }
+        .setting-switch { flex: 0 0 42px; border-radius: 22px; padding: 3px; background: #675f56; }
+        .setting-switch::before { content: ''; display: block; width: 18px; height: 18px; background: white; border-radius: 50%; }
+        [aria-checked=true] .setting-switch { background: var(--green-dim); }
+        [aria-checked=true] .setting-switch::before { margin-left: auto; }
+        .owner-notice, .owner-settings [role=alert] { width: 100%; color: #f3cb85; font: 14px/1.5 var(--ui); background: #392a18; text-align: center; padding: 10px; }
+        .app-main:not([hidden]) {
           display: grid;
-          grid-template-columns: minmax(0, 1fr) 320px;
-          gap: 20px;
-          padding: 20px 28px 0;
-          flex: 1;
+          grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 410px);
           align-items: start;
+          gap: 24px;
+          width: min(92%, 1480px);
+          margin: 26px auto;
         }
-
-        .col-main {
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
+        .col-main, .col-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+        @media (max-width: 1000px) {
+          .app-main:not([hidden]) { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+          .col-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+          .app-header { gap: 14px; }
+          .header-tabs button { padding: 0 8px; }
         }
-
-        .col-side {
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-          position: sticky;
-          top: 20px;
-        }
-
-        /* Responsive — tablet and below: single column */
-        @media (max-width: 900px) {
-          .app-main {
-            grid-template-columns: 1fr;
-            padding: 16px 16px 0;
-          }
-          .col-side {
-            position: static;
-          }
-        }
-
-        /* Stack the header before its controls run out of room. */
-        @media (max-width: 1200px) {
-          .app-header {
-            height: auto;
-            flex-direction: column;
-            align-items: stretch;
-            gap: 10px;
-            padding: 12px 14px;
-          }
-
-          .header-logo { justify-content: center; }
-          .logo-text   { font-size: 20px; }
-
-          .header-tabs {
-            margin-left: 0;
-            width: 100%;
-            height: 46px;
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-          }
-          .header-tab {
-            flex: 1 0 0;
-            min-width: 0;
-            text-align: center;
-            padding: 0 6px;
-            font-size: 11px;
-            white-space: nowrap;
-            border-bottom: none;
-            border-right: 1px solid var(--border);
-          }
-          .header-tab:last-child { border-right: none; }
-          .tab-active {
-            background: var(--bg-card);
-            border-bottom-color: transparent !important;
-          }
-
-          .header-status {
-            margin-left: 0;
-            flex-wrap: wrap;
-            justify-content: center;
-            row-gap: 8px;
-          }
-
-          .app-main { padding: 14px 12px 0; gap: 14px; }
-        }
-        @media (max-width: 420px) {
-          .header-tabs { display: grid; grid-template-columns: 1fr 1fr; height: auto; }
-          .header-tab { min-height: 44px; }
-          .header-tab:nth-child(2) { border-right: none; }
-          .header-tab:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
-        }
-        .col-main, .col-side { min-width: 0; }
-        @media (max-width: 1200px) {
-          .monitor-toggle, .logout-btn { min-height: 44px; }
+        @media (max-width: 760px) {
+          .app-header { flex-wrap: wrap; gap: 0 16px; padding-top: 6px; }
+          .header-logo { margin-right: auto; font-size: 22px; gap: 4px; }
+          .header-logo svg { width: 24px; }
+          .header-tabs { order: 1; width: 100%; justify-content: space-between; gap: 0; }
+          .app-header button { font-size: clamp(12px, 3.4vw, 14px); min-height: 44px; padding: 0; }
+          .app-main:not([hidden]) { margin-top: 12px; }
+          .col-side { display: flex; align-items: stretch; }
         }
       `}</style>
     </div>
