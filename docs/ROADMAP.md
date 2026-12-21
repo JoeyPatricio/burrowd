@@ -50,6 +50,27 @@ Six periodic clips from 08:46 to 10:16 each showed a rabbit resting
 beside the bowl for all 12 sampled seconds. The gaps hide whether the
 rabbit left and returned. These counts cannot establish feeding frequency.
 
+### Visit matching on December 19 UTC
+
+The [offline scorer](pipeline.md#score-zone-visits-against-reviewed-clips)
+matched all eight provisional visits in 11 motion clips for both models.
+Each model matched six bowl visits and two rear-tray visits. Tray produced
+one extra bowl visit and dim produced two. Neither model split or merged
+a visit in this sample.
+
+This check reused the eight clips and wider bowl rectangle from the timing
+check below. I reviewed three more clips at 5 FPS before scoring them.
+The bowl area was occupied throughout 17:03:49. I saw no visits in either
+zone at 05:19:25 or 20:10:50. These clips were selected for visibility
+and do not establish recall during obstruction or camera movement.
+
+To repeat the comparison from `server/`, run
+
+```sh
+d=../notes/detector/zones
+.venv/bin/python -m scripts.score_visits "$d/motion-reference.json" "$d/tray-reviewed.jsonl" "$d/dim-reviewed.jsonl"
+```
+
 ### Zone entry and exit timing (December 19)
 
 Both models found all seven provisional visits in the first eight motion
@@ -413,7 +434,8 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 - [x] Save and clear per-visit reviews on the private heatmap.
 - [x] Compare seven days of zone occupancy against sampled time and clip coverage.
 - [x] Filter reviews by status and flag clips where the detector missed every visit to a zone.
-- [ ] Measure missed visits, false visits and track breaks.
+- [x] Score missed, extra, split and merged visits against reviewed intervals.
+- [ ] Measure track breaks on longer recordings.
 
 ## Improve behavior recognition
 

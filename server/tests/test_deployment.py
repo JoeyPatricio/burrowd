@@ -19,7 +19,7 @@ from app.lib.camera_health import CameraHealth
 from app.routers import model
 from inference.deployment import read_promoted
 from inference.detector import RabbitDetector
-from scripts import bench_pi, score_detector, zone_visits
+from scripts import bench_pi, score_detector, score_visits, zone_visits
 from shared.frames import FFMPEG
 from shared.labels import LABELS
 from tests.checks import check, finish
@@ -170,6 +170,15 @@ def exercise_zones(root):
     result = zone_visits.analyze(clip, detector, {"rug": [0, 0.6, 0.5, 1]})
     check("bridge missed detections but split visits at a recording gap",
           result["zones"]["rug"] == {"observed_seconds": 1.0, "visits": [[0, 0.8], [1, 1.4]]})
+    path = root / "visits.jsonl"
+    path.write_text(json.dumps(result) + "\n")
+    reference = {"zones": {"rug": [0, 0.6, 0.5, 1]}, "clips": {clip.name: {"rug": [[0, 2], [2, 4]]}}}
+    check("a merged detection can match only one visit at half overlap",
+          score_visits.score(reference, path)["rug"] ==
+          {"clips": 1, "matched": 1, "missed": 1, "extra": 1, "splits": 0, "merges": 1})
+    check("count fragments separately from matches",
+          score_visits.score_visits([[0, 10]], [[0, 5], [7, 10]]) ==
+          {"matched": 1, "missed": 0, "extra": 1, "splits": 1, "merges": 0})
 
 
 def exercise_detector(root):

@@ -298,3 +298,38 @@ clip-relative seconds with an exclusive end. Only occupied bins in confirmed
 visits contribute to `observed_seconds`, so this can be shorter than the
 visit span. Zero means no confirmed observation. Proximity to a bowl alone
 cannot establish eating or drinking.
+
+### Score zone visits against reviewed clips
+
+Choose clips before inspecting predictions. Include quiet periods and watch
+the full clip for each zone you score. Save the rectangles and reviewed
+intervals together in `reference.json`. Use recording basenames and
+zero-based 5 FPS bins with an exclusive end. In this example the visit
+runs from 1.0 to 2.4 seconds. An empty list means you saw no visit.
+Omit a zone from a clip if you could not judge it.
+
+```json
+{
+  "zones": {"rear_tray": [0.21, 0.24, 0.34, 0.40]},
+  "clips": {
+    "first.webm": {"rear_tray": [[5, 12]]},
+    "second.webm": {"rear_tray": []}
+  }
+}
+```
+
+Run from `server/` with one JSONL file per detector from `scripts.zone_visits`.
+Each file must include each reviewed recording exactly once. The scorer
+recomputes visits from the saved boxes using the reference rectangles.
+Split intervals at missing video bins.
+
+```sh
+.venv/bin/python -m scripts.score_visits reference.json tray.jsonl dim.jsonl
+```
+
+A detection matches one reviewed visit if their intersection covers at
+least half their union in time. Unmatched reviews count as missed and
+unmatched detections count as extra. A timing error can produce both.
+A split means multiple detections overlap one reviewed visit. A merge
+means one detection overlaps multiple reviewed visits. These two counts
+describe overlap regardless of whether a match passed the threshold.
