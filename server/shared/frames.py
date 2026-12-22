@@ -117,8 +117,10 @@ def decode_selected(path: str, selection: str, width: int, height: int) -> tuple
     return times, frames
 
 
-def read_frames(path: str, timestamps: list[float], size: int = FRAME_SIZE) -> list[np.ndarray]:
-    """Decode the frames at every timestamp in ONE ffmpeg process.
+def read_frames(path: str, timestamps: list[float], size: int = FRAME_SIZE,
+                height: int | None = None) -> list[np.ndarray]:
+    """Decode the frames at every timestamp in ONE ffmpeg process, size x size
+    or size x height.
 
     Byte-identical to [read_frame_single(path, t) for t in timestamps], about
     8x faster. read_frame_single's accurate input seek (-ss before -i) returns
@@ -136,7 +138,7 @@ def read_frames(path: str, timestamps: list[float], size: int = FRAME_SIZE) -> l
     """
     targets = [_ms(t) for t in timestamps]
     terms = [f"gte(t\\,{t})*(isnan(prev_t)+lt(prev_t\\,{t}))" for t in sorted(set(targets), key=float)]
-    times, frames = decode_selected(path, "+".join(terms), size, size)
+    times, frames = decode_selected(path, "+".join(terms), size, height or size)
     out = []
     for t in targets:
         # Tolerance only for showinfo printing pts_time with limited digits.

@@ -3,6 +3,41 @@
 Results and rollout notes behind the [roadmap](ROADMAP.md), newest first.
 Scripts and labels under `notes/detector/` are local and git-ignored.
 
+## Live-capable rabbit crop (December 22)
+
+Cropping around the rabbit raised macro-F1 on six states from 0.379 to 0.483
+with MobileNetV4, the backbone the agent already runs. That is a gain of
+0.104, with a 95% interval of 0.035 to 0.168 from resampling recording hours.
+
+The earlier crop used the whole clip to place its box. This one uses only past
+frames at 1 FPS, so the agent can run the same rule (`training/crop.py`).
+Scores cover 263 home clips in 152 recording hours, with ten repeats of 5-fold
+cross-validation and logistic regression on the mean and standard deviation of
+eight embeddings. Rearing clips are left out of training and scoring, unlike
+the table below.
+
+| Input | Six-state F1 | Feeding | Lying | Sitting | Grooming | Hopping | Running |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| MobileNetV4, full frame | 0.379 | 0.43 | 0.54 | 0.44 | 0.29 | 0.31 | 0.25 |
+| MobileNetV4, live crop | 0.483 | 0.70 | 0.69 | 0.47 | 0.30 | 0.27 | 0.49 |
+| DINOv2, live crop | 0.488 | 0.64 | 0.76 | 0.53 | 0.37 | 0.26 | 0.36 |
+| DINOv2, whole-clip crop | 0.480 | 0.64 | 0.72 | 0.55 | 0.35 | 0.27 | 0.35 |
+
+Three other ideas made no measurable difference:
+
+| Change | Difference in F1 | 95% interval |
+| --- | ---: | ---: |
+| DINOv2 instead of MobileNetV4, both cropped | +0.006 | -0.041 to 0.050 |
+| 640x360 pixels instead of 320x180 | -0.009 | -0.049 to 0.024 |
+| Adding the followed box's movement at 1 FPS | -0.008 | -0.028 to 0.012 |
+
+- The resolution test shrank existing clips, so it can't show directly what
+  recording at 1280x720 would do. It gives no reason to expect a gain.
+- 98% of frames were cropped and 2 clips had no detection at all.
+- `tray.onnx` may have trained on frames from these clips, so its boxes could
+  be better here than on new footage.
+- The GRU has not been run on the crop yet.
+
 ## Behavior recognition with 100 more labels (December 22)
 
 The new labels raised macro-F1 on six states from 0.41 to 0.47. That is a

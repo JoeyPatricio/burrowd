@@ -76,8 +76,12 @@ and the agent runs at it. `AGENT_FRAME_SECONDS` only applies while no model is
 promoted. Shorter clips fall back to an even spread. Archive any cache built
 before schema 3, since its spacing varied with clip length. Re-runs reuse the
 frames. `albu_v1` and `crop` are experiments: compare them with
-`crossval --aug-policies` or `--views` and adopt only a winner. Runtime has no
-crop step, so crop heads can't be exported.
+`crossval --aug-policies` or `--views` and adopt only a winner.
+
+`crop` follows one rabbit with the detector in `models/rabbit.onnx`, or the one
+passed as `--detector`. Use the detector deployed on the Pi. The manifest
+records its SHA-256. The agent has no crop step yet, so crop heads can't be
+exported.
 
 ### 2. Cross-validate
 

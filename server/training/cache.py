@@ -35,7 +35,7 @@ Manifest:
                              "eval": {"<W>": emb name}}],
      "window", "eval_windows", "train_frames", "frame_seconds", "backbone", "labels",
      "labels_sha256", "ethogram_version", "aug_policy", "view",
-     crop view only: "roi": {clip: training.crop.estimate_roi result}}
+     crop view only: "crop_params", "cropped": {clip: share of training frames cropped}}
 
 No torch import: the loaders here are plain numpy so anything can use them.
 """
@@ -49,7 +49,7 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parent.parent / "models" / "cache"
 
 
 # Augmentation policies (training/augment.py) and views (full frame, or the
-# training/crop.py ROI) share one cache dir. The full-view frames tier and
+# training/crop.py rabbit crop) share one cache dir. The full-view frames tier and
 # eval embeddings do not depend on the policy, so they are shared; each
 # (view, policy) gets its own manifest and its own training-variant
 # embeddings, and the crop view its own eval embeddings. Full/legacy keeps the

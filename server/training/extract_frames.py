@@ -93,7 +93,7 @@ def cached_frames(path: Path, recording: Path, n: int) -> np.ndarray:
 def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, backbone,
                 backbone_name: str = BACKBONE_NAME, seed: int = 0,
                 eval_windows: list[int] | None = None, aug_policy: str = DEFAULT_POLICY,
-                view: str = FULL_VIEW) -> dict:
+                view: str = FULL_VIEW, detector_path: Path = crop.DETECTOR) -> dict:
     eval_windows = sorted(set(eval_windows or [WINDOW]))
     policy = get_policy(aug_policy)
     if view not in VIEWS:
@@ -139,20 +139,14 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
                                train_frame_count(Path(recordings_dir) / fn))
             for fn, _ in clips}
     if view != FULL_VIEW:
-        manifest["crop_params"] = crop.CROP_PARAMS
-        manifest["roi"] = rois = {}
-        groups: dict[str, list[str]] = {}
-        for fn, _ in clips:
-            groups.setdefault(group_key(fn), []).append(fn)
-        for members in groups.values():
-            bg = crop.background([raws[fn] for fn in members])
-            for fn in members:
-                rois[fn] = crop.estimate_roi(raws[fn], bg)
+        manifest["crop_params"] = crop.crop_params(detector_path)
+        manifest["cropped"] = cropped = {}
+        detector = crop.RabbitDetector(detector_path)
     for filename, label in clips:
         recording = Path(recordings_dir) / filename
         raw = raws[filename]
         if view != FULL_VIEW:
-            raw = crop.cropped_sample(str(recording), len(raw), rois[filename], raw)
+            raw, cropped[filename] = crop.cropped_sample(str(recording), len(raw), detector)
         # Seeded per clip, not from one shared stream, so a clip's variants do
         # not change when another clip is added or removed.
         rng = random.Random(f"{seed}:{filename}")
@@ -165,7 +159,7 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
         for w in eval_windows:
             ev = cached_frames(frames_dir / f"{filename}.eval{w}.npy", recording, w)
             if view != FULL_VIEW:
-                ev = crop.cropped_sample(str(recording), w, rois[filename], ev)
+                ev, _ = crop.cropped_sample(str(recording), w, detector)
             name = eval_name(filename, w, view)
             np.save(emb_dir / name, embed_frames(backbone, ev))
             eval_names[str(w)] = name
@@ -176,12 +170,12 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
         print(f"  {filename} ({label}) x{len(variant_names)} variants")
 
     if view != FULL_VIEW:
-        by_class: dict[str, list[bool]] = {}
+        by_class: dict[str, list[float]] = {}
         for fn, label in clips:
-            by_class.setdefault(label, []).append(rois[fn]["box"] is None)
-        print("Full-frame fallback per class (these clips are NOT cropped):")
-        for label, fell in sorted(by_class.items()):
-            print(f"  {label:18s} {sum(fell)}/{len(fell)}")
+            by_class.setdefault(label, []).append(cropped[fn])
+        print("Training frames cropped per class (the rest are full frames):")
+        for label, shares in sorted(by_class.items()):
+            print(f"  {label:18s} {np.mean(shares):.0%} of {len(shares)} clips")
     mpath.write_text(json.dumps(manifest, indent=2))
     print(f"Manifest written to {mpath}")
     return manifest
@@ -198,13 +192,14 @@ def main():
     parser.add_argument("--aug-policy", choices=sorted(POLICIES), default=DEFAULT_POLICY,
                         help="training/augment.py policy; several can share one --cache-dir")
     parser.add_argument("--view", choices=VIEWS, default=FULL_VIEW,
-                        help="full frame, or the training/crop.py ROI (crossval-only arm, not exportable)")
+                        help="full frame, or the training/crop.py rabbit crop (crossval-only arm, not exportable)")
+    parser.add_argument("--detector", type=Path, default=crop.DETECTOR, help="rabbit detector for --view crop")
     args = parser.parse_args()
 
     build_cache(
         cache_dir=args.cache_dir, labels_json=args.labels, recordings_dir=args.recordings_dir,
         backbone=build_backbone(pretrained=True), seed=args.seed, eval_windows=args.eval_windows,
-        aug_policy=args.aug_policy, view=args.view,
+        aug_policy=args.aug_policy, view=args.view, detector_path=args.detector,
     )
 
 
