@@ -34,7 +34,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import auth, rate_limit
 from app.config import ADMIN_PASSWORD, AGENT_TOKEN, DATA_DIR
-from app.lib import heatmaps
+from app.lib import camera_health, heatmaps
 from app.main import app
 from app.routers import predictions, stream
 from app.security import CSP, CSP_HTTPS
@@ -209,8 +209,7 @@ def test_private_heatmaps(client: TestClient) -> None:
             check("Pause zone stats but keep detections after the camera moves",
                   shifted["moved"] == len(shifted["clips"]) == 2 and shifted["zones"]["tray"]["visits"] == 0
                   and client.get(trends, headers=hdr).json()[1]["processed"] == 0)
-            with patch.object(stream, "latest_frame", None):
-                client.put(zones, headers=hdr, json={}).raise_for_status()
+            client.put(zones, headers=hdr, json={}).raise_for_status()
             check("Saving zones offline clears the stored view", heatmaps.load_view(heatmaps.ZONE_VIEW) is None)
             periodic.unlink()
             heatmaps.index_recordings()
@@ -272,6 +271,41 @@ def test_stale_predictions(client: TestClient) -> None:
                 client.post("/api/predictions", json={"label": label, "confidence": 80}, headers=hdr)
             feed = client.get("/api/predictions").json()
             check(f"prediction feed at {seconds}s", (len(feed["events"]), feed["stale"]) == (count, stale))
+
+
+def test_camera_outages(client: TestClient) -> None:
+    """Camera outages survive a server restart and stay apart from empty footage."""
+    hdr = {"X-Agent-Token": AGENT_TOKEN}
+    noon = 1_800_014_400  # 2027-01-15 12:00 UTC
+    day = "/api/stream/heatmap?day=2027-01-{}"
+
+    def frame(at):
+        clock.time.return_value = at
+        client.post("/api/stream/frame", content=b"\xff\xd8\xff\xd9",
+                    headers={**hdr, "Content-Type": "image/jpeg"}).raise_for_status()
+        if camera_health.SEEN.exists():
+            os.utime(camera_health.SEEN, (at, at))
+
+    def spans(number):
+        body = client.get(day.format(number), headers=hdr).json()
+        return body["tracked_from"] and body["tracked_from"][11:19], [[t[8:19] for t in s] for s in body["outages"]]
+
+    with patch.object(stream, "time") as clock:
+        clock.time.return_value = noon
+        check("no outage claims before tracking starts", spans(15) == (None, []))
+        frame(noon)
+        frame(noon + 40)
+        check("short gaps are not outages", spans(15) == ("12:00:00", []))
+        frame(noon + 640)
+        check("log a gap in the feed", spans(15)[1] == [["15T12:00:40", "15T12:10:40"]])
+        with patch.multiple(stream, latest_at=0, logged_at=None):
+            frame(noon + 1240)
+            check("log the gap across a server restart", spans(15)[1][1:] == [["15T12:10:40", "15T12:20:40"]])
+        stream.latest_at = noon + 1240
+        clock.time.return_value = noon + 13 * 3600
+        check("split an ongoing outage at midnight",
+              spans(15)[1][2:] == [["15T12:20:40", "16T00:00:00"]]
+              and spans(16) == ("00:00:00", [["16T00:00:00", "16T01:00:00"]]))
 
 
 def test_forwarded_for_trust() -> None:
@@ -366,12 +400,17 @@ def main() -> None:
         test_non_ascii_secrets,
         test_retired_model_routes,
         test_security_headers,
+        test_camera_outages,
         test_stream_frame_limits,
         test_stale_predictions,
         test_private_heatmaps,
     ):
         print(f"\n{fn.__doc__.splitlines()[0]}")
-        fn(client)
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.multiple(camera_health, SEEN=Path(directory) / "camera-seen",
+                             outage_store=camera_health.create_store(Path(directory), "outages.json", {})),
+              patch.multiple(stream, latest_frame=None, latest_at=0, logged_at=None, health=camera_health.CameraHealth())):
+            fn(client)
 
     for fn in (test_forwarded_for_trust, test_https_only_cookie_and_csp):
         print(f"\n{fn.__doc__.splitlines()[0]}")

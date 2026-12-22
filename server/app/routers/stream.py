@@ -11,7 +11,7 @@ from onnxruntime.capi import onnxruntime_pybind11_state as ort_errors
 
 from app.auth import is_authed
 from app.config import MODELS_ONNX_DIR
-from app.lib import heatmaps
+from app.lib import camera_health, heatmaps
 from app.lib.camera_health import CameraHealth, frame_view, view_edges
 from app.rate_limit import public_limiter
 from inference.detector import RabbitDetector
@@ -24,6 +24,7 @@ router = APIRouter()
 latest_frame: bytes | None = None
 latest_at: float = 0
 health = CameraHealth()
+logged_at: float | None = None
 DETECTOR_PATH = MODELS_ONNX_DIR / "rabbit.onnx"
 detector: RabbitDetector | None = None
 detector_failed = False
@@ -72,7 +73,7 @@ MAX_FRAME_BYTES = 2 * 1024 * 1024
 async def push_frame(request: Request):
     """Agent pushes a JPEG (AGENT_TOKEN-guarded, same as index.js's adminGuard
     on this prefix — is_authed() accepts the agent token)."""
-    global latest_frame, latest_at
+    global latest_frame, latest_at, logged_at
     content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     if content_type != "image/jpeg":
         return JSONResponse(status_code=415, content={"error": "Expected image/jpeg"})
@@ -86,8 +87,12 @@ async def push_frame(request: Request):
     now = time.time()
     if body != latest_frame or now - latest_at >= 10:
         health.changed_at = now
+    previous = latest_at or camera_health.last_seen()
     latest_frame = body
     latest_at = now
+    if logged_at is None or now - logged_at >= 30:
+        logged_at = now
+        await camera_health.log_frame(previous, now)
     if health.sampled_at is None or now - health.sampled_at >= 1:
         health.sampled_at = now
         view = await asyncio.to_thread(frame_view, body)
@@ -139,6 +144,8 @@ async def heatmap(day: date):
     for zone in result["zones"].values():
         for event in zone["events"] + zone["no_visit_clips"]:
             event["review"] = reviews.get(event["id"], {}).get("review")
+    outages = await camera_health.outage_store.read()
+    result.update(camera_health.outages_on(day, outages, latest_at or camera_health.last_seen(), time.time()))
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 

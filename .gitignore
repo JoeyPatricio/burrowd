@@ -32,6 +32,8 @@ data/approved_highlights.json*
 # Thumbnails of the room used to spot camera movement
 data/heatmaps/
 data/zones.view*
+data/outages.json*
+data/camera-seen
 
 # Python backend (server)
 server/.venv/

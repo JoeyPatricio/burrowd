@@ -41,7 +41,15 @@ const validZone = zone =>
 const validDaily = (body, day) =>
   body?.day === day && Array.isArray(body.clips) && body.clips.every(validRow) &&
   validCount(body.total) && validCount(body.failed) && validCount(body.moved) && typeof body.available === 'boolean' &&
+  Array.isArray(body.outages) && body.outages.every(validOutage) &&
   body.zones !== null && typeof body.zones === 'object' && Object.values(body.zones).every(validZone)
+
+const validOutage = span => Array.isArray(span) && span.length === 2 && span.every(t => !Number.isNaN(Date.parse(t)))
+
+const duration = ms => {
+  const minutes = Math.max(1, Math.round(ms / 60000))
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
 
 const utcToday = () => new Date().toISOString().slice(0, 10)
 
@@ -285,10 +293,10 @@ export default function Heatmap({ imageRef }) {
       return
     }
     try {
-      const { clips, total, failed, moved, available, zones } = await fetchDaily(value, signal)
+      const { clips, total, failed, moved, available, zones, outages, tracked_from: trackedFrom } = await fetchDaily(value, signal)
       if (signal.aborted) return
       const summary = summarize(clips)
-      setDaily({ total, failed, moved, available, zones, done: Math.min(total, summary.clips + failed) })
+      setDaily({ total, failed, moved, available, zones, outages, trackedFrom, done: Math.min(total, summary.clips + failed) })
       setData(summary)
     } catch {
       if (!signal.aborted) setError('Could not load the heatmap for this day. Use Refresh to try again.')
@@ -425,6 +433,15 @@ export default function Heatmap({ imageRef }) {
               {daily.available && daily.done < daily.total && ' Use Refresh to check for more.'}
             </p>
           )}
+          {daily && (
+            <p className="heatmap-counts">
+              {!daily.trackedFrom ? 'Camera outages were not tracked on this day.'
+                : daily.outages.length === 0 ? 'No camera outages recorded'
+                : `Camera offline for ${duration(daily.outages.reduce((ms, [a, b]) => ms + Date.parse(b) - Date.parse(a), 0))}: ${
+                  daily.outages.map(span => span.map(t => t.slice(11, 16)).join(' to ')).join(', ')} UTC`}
+              {daily.trackedFrom && (daily.trackedFrom.slice(11, 16) === '00:00' ? '.' : `. Tracking began at ${daily.trackedFrom.slice(11, 16)} UTC.`)}
+            </p>
+          )}
           {daily?.moved > 0 && (
             <p className="heatmap-counts">
               Zone stats skip {daily.moved.toLocaleString()} {daily.moved === 1 ? 'clip' : 'clips'} recorded
@@ -436,7 +453,7 @@ export default function Heatmap({ imageRef }) {
               {data.samples.toLocaleString()} {data.samples === 1 ? 'sample' : 'samples'} from{' '}
               {data.clips.toLocaleString()} {data.clips === 1 ? 'clip' : 'clips'}
               {data.points.length > 0
-                ? `. Rabbits detected in ${data.occupied.toLocaleString()} samples.`
+                ? `. Rabbits detected in ${data.occupied.toLocaleString()} samples, none detected in ${(data.samples - data.occupied).toLocaleString()}.`
                 : data.clips > 0 ? '. No rabbits detected.' : '. The file has no results.'}
             </p>
           )}

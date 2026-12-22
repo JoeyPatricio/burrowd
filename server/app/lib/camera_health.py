@@ -1,10 +1,56 @@
-"""In-memory checks on the private camera feed."""
+"""Checks on the private camera feed and a log of its outages."""
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 
 import numpy as np
 from PIL import Image
 
+from app.config import DATA_DIR
+from app.lib.iso_time import to_iso_millis
+from app.lib.json_store import create_store
+
 VIEW_SHAPE = (90, 160)
+OUTAGE_SECONDS = 60
+outage_store = create_store(DATA_DIR, "outages.json", {})
+# The modification time is the last known frame, so outages survive a server restart.
+SEEN = DATA_DIR / "camera-seen"
+
+
+def last_seen() -> float | None:
+    try:
+        return SEEN.stat().st_mtime
+    except FileNotFoundError:
+        return None
+
+
+async def log_frame(previous: float | None, now: float) -> None:
+    """Record the gap since the previous frame if the feed was down."""
+    def save(log):
+        log.setdefault("since", now)
+        if previous is not None and now - previous >= OUTAGE_SECONDS:
+            log.setdefault("outages", []).append([previous, now])
+        return log
+
+    if previous is None or now - previous >= OUTAGE_SECONDS:
+        await outage_store.update(save)
+    SEEN.touch()
+
+
+def outages_on(day: date, log: dict, last: float | None, now: float) -> dict:
+    """Outages clipped to one UTC day. The current one has no saved end yet."""
+    midnight = datetime(day.year, day.month, day.day, tzinfo=UTC)
+    start, end = midnight.timestamp(), (midnight + timedelta(days=1)).timestamp()
+    since = log.get("since")
+    if since is None or since >= end:
+        return {"tracked_from": None, "outages": []}
+    spans = log.get("outages", [])
+    if last is not None and now - last >= OUTAGE_SECONDS:
+        spans = [*spans, [last, now]]
+    return {
+        "tracked_from": to_iso_millis(max(since, start)),
+        "outages": [[to_iso_millis(max(a, start)), to_iso_millis(min(b, end))]
+                    for a, b in spans if a < end and b > start],
+    }
 
 
 def frame_view(jpeg: bytes) -> np.ndarray | None:

@@ -194,6 +194,14 @@ Ten seconds of byte-identical JPEGs trigger a frozen-frame warning. Ten
 seconds without a frame means offline. These checks run in memory and do
 not change recording, behavior predictions or alert settings.
 
+The server logs a camera outage when the feed stops for a minute or more,
+including while the server itself is down. **View heatmap** lists the
+outages for the selected UTC day apart from samples where the camera was
+running but no rabbit was detected. Turning monitoring off also counts as
+an outage. The detector misses some visible rabbits, so an empty sample
+does not prove the rabbits were out of view. The log starts with the first
+frame after this version is installed.
+
 ### Compare preview detectors
 
 Run the scorer from `server/` with the runtime environment. For example,
