@@ -57,8 +57,28 @@ repeats, using `tray.onnx`, the detector on the Pi.
   on the Pi. Pass `--detector ../notes/detector/tray.onnx` or copy it over
   before extracting crops.
 - The C++ port in `agent/src/crop.cpp` gave the same boxes, squares and crop
-  pixels as Python on 216 saved frames from 24 clips, on x86. The agent doesn't
-  use it yet.
+  pixels as Python on 216 saved frames from 24 clips, on x86. On the Pi, boxes
+  differed by less than 0.0001 px and the squares and pixels were identical.
+  The agent doesn't use it yet.
+
+### Pi load at 1 FPS
+
+The Pi can run the crop while recording. A separate process ran the detector,
+crop, int8 backbone and head once a second for five minutes beside the live
+services.
+
+| | Baseline, 60 s | With the crop model, 300 s |
+| --- | ---: | ---: |
+| Busy share of all four cores | 13% | 22% |
+| Highest temperature | 47.7 °C | 48.8 °C |
+| Agent frames logged | 40 of 40 | 200 of 200 |
+
+- One step took 155 ms at the median and 191 ms at most, out of a 1 s budget.
+  The detector and crop were 149 ms of that. It used 40% of one core.
+- The agent logged no drops or errors, ffmpeg didn't restart and the Pi wasn't
+  throttled.
+- The Pi still ran the old capture arguments. The 640x360 output adds a second
+  scale to ffmpeg, which hasn't been measured there.
 
 ## Behavior recognition with 100 more labels (December 22)
 
