@@ -1,6 +1,6 @@
 # Burrowd roadmap
 
-## Resume here (2026-12-19)
+## Resume here (2026-12-21)
 
 - [x] Compare `tray.onnx` and `hires.onnx` on December 19 UTC at the live 0.15 threshold.
 - [x] Deploy `tray.onnx` and check the private preview with boxes enabled.
@@ -8,8 +8,38 @@
 - [x] Review the rear-tray boxes independently and rescore with the ambiguous infrared frame excluded.
 - [x] Add overlapping rabbits from training dates and retest ByteTrack.
 - [x] Add dim scenes with similar objects at the frame edge from training dates.
-- [ ] Compare `dim.onnx` and `tray.onnx` on a fresh UTC date outside the behavior holdout. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
+- [x] Compare `dim.onnx` and `tray.onnx` on a fresh UTC date outside the behavior holdout. Reserve new crossings for testing. Clips 11 and 18 have informed tuning.
 - [x] Deploy motion-triggered segment capture and [15-minute sampling](../agent/README.md#collect-quiet-periods). At 14:45 PST the Pi saved the first scheduled clip with zero motion. It decoded to 180 frames in 12 seconds at 640 × 360.
+
+### Dim and tray on December 20 UTC
+
+Keep `tray.onnx` live. On 50 fresh frames `dim.onnx` matched one more
+rabbit and produced one more false positive at 0.15 confidence.
+
+| Sample in UTC order | Frames | Tray matches | Tray false positives | Dim matches | Dim false positives |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clear view before 05:20 | 11 | 6/6 | 0 | 6/6 | 0 |
+| Infrared haze | 17 | 22/27 | 0 | 23/27 | 0 |
+| Lights on | 22 | 12/17 | 4 | 12/17 | 5 |
+| Total | 50 | 40/50 | 4 | 41/50 | 5 |
+
+The script sampled 50 of 130 recordings evenly in time. I labeled the
+frames before running either model. The boxes are provisional and need a
+second review. Frames 15 and 35 have rabbits whose outlines are unclear.
+Without them tray matched 39/46 and dim 40/46.
+
+Neither model found both rabbits in the four frames where they overlap
+(11, 29, 30 and 31). Both missed the rear-tray rabbit in frames 15, 26 and
+27. Tray marked a white bowl beside the fence as a rabbit in frames 38
+through 40. Dim ignored that bowl. Its false positives were extra boxes on
+or beside real rabbits. Keep these frames out of training.
+
+For the frame-by-frame breakdown, run this from `notes/detector/`. Substitute
+`tray` for the baseline.
+
+```sh
+PYTHONPATH=../../server ../../server/.venv/bin/python clean/check20.py dim
+```
 
 ### Camera checks and spatial tools
 
@@ -379,7 +409,7 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 ### Where to resume
 
 - In `notes/detector/`, run `../../server/.venv/bin/python compare_day.py 2026-12-19 --score` to rescore the fixed sample. The output lists matches, predictions and reference boxes. Run `PYTHONPATH=../../server ../../server/.venv/bin/python clean/check19.py` for the breakdown using the live inference code. Frame numbers start at zero in `clean/2026-12-19.list`.
-- For a fresh comparison, check the Pi's holdout cutoff first. Use an unsampled UTC date after December 19 outside the holdout. Run `compare_day.py` with that date and label the extracted frames before adding `--score`.
+- For a fresh comparison, check the Pi's holdout cutoff first. Use an unsampled UTC date after December 20 outside the holdout. Run `compare_day.py` with that date and label the extracted frames before running the [preview scorer](pipeline.md#compare-preview-detectors).
 - In `notes/detector/`, run `../../server/.venv/bin/python report3.py 0.15` to compare all three models. `round3/` holds the new labels, clip list and Pi benchmark logs. The desktop run is `~/.cache/burrowd/detector/runs/tray512/`.
 - On the laptop, `notes/detector/` holds the original `local/` split and revised `clean/` split. Run `../../server/.venv/bin/python clean_score.py dec18 hires.onnx revised.onnx` there to rescore.
 - Run `ssh desktop`, then `cd ~/.cache/burrowd/detector` for the RTX 3060 training environment and runs `hires/` and `revised512/` under `runs/`.
