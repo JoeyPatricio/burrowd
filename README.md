@@ -109,3 +109,4 @@ See the [capture agent guide](agent/README.md#build-and-test) for C++ tests.
 - [Raspberry Pi deployment](deploy/pi/README.md)
 - [Research references](docs/references.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Detector and camera log](docs/detector-log.md)
