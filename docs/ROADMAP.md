@@ -491,7 +491,7 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 
 - [x] Warn the owner about repeated frames, low detail and large view changes.
 - [x] Detect stale predictions independently of label changes.
-- [ ] Pause zone tracking when the camera moves.
+- [x] Pause zone tracking when the camera moves.
 - [ ] Show camera outages and time out of view separately.
 - [ ] Suppress inactivity alerts during monitoring gaps.
 

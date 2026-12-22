@@ -5,15 +5,21 @@ import logging
 import time
 from datetime import date, timedelta
 
+import numpy as np
+from PIL import Image
+
 from app.config import DATA_DIR, MODELS_ONNX_DIR, RECORDINGS_DIR
 from app.lib import holdout
+from app.lib.camera_health import VIEW_SHAPE, view_moved, view_of
 from app.lib.json_store import create_store
 from app.lib.recording_name import is_recording_filename
 from inference.detector import RabbitDetector
-from scripts.zone_visits import FPS, analyze, summarize
+from scripts.zone_visits import FPS, HEIGHT, WIDTH, analyze, summarize
+from shared.frames import decode_selected
 
 MODEL = MODELS_ONNX_DIR / "rabbit.onnx"
 CACHE = DATA_DIR / "heatmaps"
+ZONE_VIEW = DATA_DIR / "zones.view"
 zone_store = create_store(DATA_DIR, "zones.json", {})
 review_store = create_store(DATA_DIR, "visit-reviews.json", {})
 
@@ -52,8 +58,39 @@ def model_stamp():
         return None
 
 
+def replace_bytes(path, data):
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def load_view(path):
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    return np.frombuffer(data, dtype=np.uint8).reshape(VIEW_SHAPE) if data else None
+
+
+def save_zone_view(view):
+    """Remember where the camera pointed when the zones were drawn."""
+    replace_bytes(ZONE_VIEW, b"" if view is None else view.tobytes())
+
+
+def clip_view(path):
+    # The median of one frame every two seconds drops people and rabbits passing through.
+    _, frames = decode_selected(str(path), "isnan(prev_t)+gt(floor(t/2),floor(prev_t/2))", WIDTH, HEIGHT)
+    return np.median([view_of(Image.fromarray(frame)) for frame in frames], axis=0).astype(np.uint8)
+
+
+def camera_moved(cache, reference):
+    view = None if reference is None else load_view(cache.with_suffix(".view"))
+    return view is not None and view_moved(reference, view)
+
+
 def trends(day: date, zones, periodic: bool):
     stamp = model_stamp()
+    reference = load_view(ZONE_VIEW)
     days = {
         day - timedelta(days=i): {
             "total": 0, "processed": 0, "sampled_seconds": 0,
@@ -66,11 +103,12 @@ def trends(day: date, zones, periodic: bool):
         if row is None or (periodic and not path.name.startswith("recording-periodic-")):
             continue
         row["total"] += 1
+        cache = cache_path(path, stat, stamp)
         try:
-            samples = json.loads(cache_path(path, stat, stamp).read_text())
+            samples = json.loads(cache.read_text())
         except FileNotFoundError:
             continue
-        if samples is None:
+        if samples is None or camera_moved(cache, reference):
             continue
         row["processed"] += 1
         row["sampled_seconds"] += len(samples) / FPS
@@ -84,9 +122,10 @@ def trends(day: date, zones, periodic: bool):
 
 def daily(day: date, zones):
     stamp = model_stamp()
+    reference = load_view(ZONE_VIEW)
     totals = {name: {"observed_seconds": 0, "events": [], "no_visit_clips": []} for name in zones}
     clips = []
-    total = failed = 0
+    total = failed = moved = 0
     for captured, path, stat in sorted(recordings(day)):
         total += 1
         cache = cache_path(path, stat, stamp)
@@ -98,6 +137,9 @@ def daily(day: date, zones):
             failed += 1
             continue
         clips.append({"clip": path.name, "samples": samples})
+        if camera_moved(cache, reference):
+            moved += 1
+            continue
         for name, summary in summarize(samples, zones).items():
             totals[name]["observed_seconds"] += summary["observed_seconds"]
             # A changed recording, detector or rectangle needs a fresh review.
@@ -116,7 +158,7 @@ def daily(day: date, zones):
         zone["visits"] = len(zone["events"])
         zone["observed_seconds"] = round(zone["observed_seconds"], 1)
     return {"day": day.isoformat(), "available": stamp is not None, "total": total,
-            "failed": failed, "clips": clips, "zones": totals}
+            "failed": failed, "moved": moved, "clips": clips, "zones": totals}
 
 
 def index_recordings():
@@ -126,8 +168,8 @@ def index_recordings():
     stamp = MODEL.stat().st_mtime_ns
     files = sorted(recordings(), reverse=True)
     keep = {cache_path(path, stat, stamp) for _, path, stat in files}
-    for old in CACHE.glob("?" * 64 + ".json"):
-        if old not in keep:
+    for old in CACHE.glob("?" * 64 + ".*"):
+        if old.with_suffix(".json") not in keep:
             old.unlink(missing_ok=True)
 
     detector = None
@@ -135,18 +177,25 @@ def index_recordings():
     for _, path, stat in files:
         # Uploads go directly to the final filename. Skip files still being written.
         dest = cache_path(path, stat, stamp)
-        if time.time() - stat.st_mtime < 30 or dest.is_file():
+        view = dest.with_suffix(".view")
+        if time.time() - stat.st_mtime < 30 or dest.is_file() and view.is_file():
             continue
-        if detector is None:
-            detector = RabbitDetector(MODEL)
-        try:
-            samples = analyze(path, detector, {})["samples"]
-        except ValueError:
-            logging.exception("Cannot analyze %s", path.name)
-            samples = None
-        tmp = dest.with_suffix(".tmp")
-        tmp.write_text(json.dumps(samples, separators=(",", ":")))
-        tmp.replace(dest)
+        if not view.is_file():
+            try:
+                data = clip_view(path).tobytes()
+            except ValueError:
+                logging.exception("Cannot read the camera view in %s", path.name)
+                data = b""
+            replace_bytes(view, data)
+        if not dest.is_file():
+            if detector is None:
+                detector = RabbitDetector(MODEL)
+            try:
+                samples = analyze(path, detector, {})["samples"]
+            except ValueError:
+                logging.exception("Cannot analyze %s", path.name)
+                samples = None
+            replace_bytes(dest, json.dumps(samples, separators=(",", ":")).encode())
         count += 1
         if count == 5:
             break

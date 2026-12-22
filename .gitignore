@@ -29,6 +29,9 @@ data/activity-log.json*
 data/monitor.json*
 data/hidden.json*
 data/approved_highlights.json*
+# Thumbnails of the room used to spot camera movement
+data/heatmaps/
+data/zones.view*
 
 # Python backend (server)
 server/.venv/

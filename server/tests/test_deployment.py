@@ -15,7 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.lib.camera_health import CameraHealth
+from app.lib.camera_health import CameraHealth, view_moved
 from app.routers import model
 from inference.deployment import read_promoted
 from inference.detector import RabbitDetector
@@ -156,6 +156,11 @@ def exercise_camera_health():
     health.reset_reference()
     health.observe(shifted)
     check("accept the new camera view", health.issue is None and health.reference is not None)
+    room = np.random.default_rng(0).integers(40, 200, (9, 16), dtype=np.uint8).repeat(10, 0).repeat(10, 1)
+    haze = (room * 0.1 + 60).astype(np.uint8)
+    check("tell camera movement from infrared haze",
+          not view_moved(room, haze) and not view_moved(room, np.roll(room, 1, axis=1))
+          and view_moved(room, np.roll(room, 3, axis=1)) and view_moved(room, np.roll(haze, -3, axis=0)))
 
 
 def exercise_zones(root):

@@ -12,7 +12,7 @@ from onnxruntime.capi import onnxruntime_pybind11_state as ort_errors
 from app.auth import is_authed
 from app.config import MODELS_ONNX_DIR
 from app.lib import heatmaps
-from app.lib.camera_health import CameraHealth, frame_edges
+from app.lib.camera_health import CameraHealth, frame_view, view_edges
 from app.rate_limit import public_limiter
 from inference.detector import RabbitDetector
 from scripts.zone_visits import validate_zones
@@ -90,9 +90,9 @@ async def push_frame(request: Request):
     latest_at = now
     if health.sampled_at is None or now - health.sampled_at >= 1:
         health.sampled_at = now
-        edges = await asyncio.to_thread(frame_edges, body)
+        view = await asyncio.to_thread(frame_view, body)
         if health.sampled_at == now:
-            health.observe(edges)
+            health.observe(None if view is None else view_edges(view))
     return {"ok": True}
 
 
@@ -126,6 +126,8 @@ async def save_zones(zones: dict):
         validate_zones(zones)
     except ValueError as err:
         return JSONResponse(status_code=422, content={"error": str(err)})
+    live = latest_frame is not None and time.time() - latest_at < 10
+    await asyncio.to_thread(heatmaps.save_zone_view, frame_view(latest_frame) if live else None)
     return await heatmaps.zone_store.update(lambda _: zones)
 
 

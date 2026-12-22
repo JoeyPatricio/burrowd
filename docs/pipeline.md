@@ -259,7 +259,14 @@ detections in `data/heatmaps/`, skipping imports and holdout clips.
 The worker processes up to five clips per run, newest first. It drops
 cached results when a recording disappears or the detector changes.
 Editing zones recalculates counts for every day using the latest layout.
-Only compare clips from the same camera angle.
+
+Saving zones also stores the camera view. Zone stats and trends skip clips
+whose view sits at least 8 pixels away in the 640 × 360 frame. The heatmap
+still shows their detections. After moving the camera, redraw the zones and
+save them. Clips from the old angle then drop out of the zone stats. Zones
+saved before this check, or while the camera is offline, have no stored view,
+so nothing is skipped until you save them again. Small shifts, zoom and
+rotation can go unnoticed.
 
 ### Estimate zone visits offline
 

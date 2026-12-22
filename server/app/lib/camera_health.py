@@ -4,16 +4,35 @@ from io import BytesIO
 import numpy as np
 from PIL import Image
 
+VIEW_SHAPE = (90, 160)
 
-def frame_edges(jpeg: bytes) -> np.ndarray | None:
+
+def frame_view(jpeg: bytes) -> np.ndarray | None:
     try:
         with Image.open(BytesIO(jpeg), formats=["JPEG"]) as frame:
             if frame.width * frame.height > 4096 * 2160:
                 return None
-            gray = np.asarray(frame.convert("L").resize((160, 90)), dtype=np.float32)
+            return view_of(frame)
     except (OSError, Image.DecompressionBombError):
         return None
+
+
+def view_of(frame: Image.Image) -> np.ndarray:
+    return np.asarray(frame.convert("L").resize(VIEW_SHAPE[::-1]))
+
+
+def view_edges(view: np.ndarray) -> np.ndarray:
+    gray = view.astype(np.float32)
     return np.maximum(abs(np.diff(gray, axis=1))[:-1], abs(np.diff(gray, axis=0))[:, :-1])
+
+
+def view_moved(reference: np.ndarray, view: np.ndarray) -> bool:
+    # Infrared haze lowers edge correlation as much as a real shift does, but
+    # the best alignment stays put. Two cells are 8 pixels in a 640 x 360 frame.
+    a, b = (edges - edges.mean() for edges in (view_edges(reference), view_edges(view)))
+    match = np.fft.irfft2(np.fft.rfft2(b) * np.conj(np.fft.rfft2(a)), s=a.shape)
+    offset = np.unravel_index(match.argmax(), a.shape)
+    return max(min(i, size - i) for i, size in zip(offset, a.shape, strict=True)) >= 2
 
 
 class CameraHealth:

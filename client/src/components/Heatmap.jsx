@@ -40,7 +40,7 @@ const validZone = zone =>
 
 const validDaily = (body, day) =>
   body?.day === day && Array.isArray(body.clips) && body.clips.every(validRow) &&
-  validCount(body.total) && validCount(body.failed) && typeof body.available === 'boolean' &&
+  validCount(body.total) && validCount(body.failed) && validCount(body.moved) && typeof body.available === 'boolean' &&
   body.zones !== null && typeof body.zones === 'object' && Object.values(body.zones).every(validZone)
 
 const utcToday = () => new Date().toISOString().slice(0, 10)
@@ -229,7 +229,7 @@ function ZoneTrends({ day, names }) {
             </table>
           )}
           <p className="heatmap-note">
-            Pending and failed clips are excluded. Short samples may miss activity.
+            Pending and failed clips are excluded, and so are clips from a different camera view. Short samples may miss activity.
             {!periodic && ' Motion-triggered clips favor active periods.'}
           </p>
         </>
@@ -285,10 +285,10 @@ export default function Heatmap({ imageRef }) {
       return
     }
     try {
-      const { clips, total, failed, available, zones } = await fetchDaily(value, signal)
+      const { clips, total, failed, moved, available, zones } = await fetchDaily(value, signal)
       if (signal.aborted) return
       const summary = summarize(clips)
-      setDaily({ total, failed, available, zones, done: Math.min(total, summary.clips + failed) })
+      setDaily({ total, failed, moved, available, zones, done: Math.min(total, summary.clips + failed) })
       setData(summary)
     } catch {
       if (!signal.aborted) setError('Could not load the heatmap for this day. Use Refresh to try again.')
@@ -423,6 +423,12 @@ export default function Heatmap({ imageRef }) {
               {daily.total === 1 ? 'clip' : 'clips'} processed
               {daily.failed > 0 && `, including ${daily.failed.toLocaleString()} failed`}.
               {daily.available && daily.done < daily.total && ' Use Refresh to check for more.'}
+            </p>
+          )}
+          {daily?.moved > 0 && (
+            <p className="heatmap-counts">
+              Zone stats skip {daily.moved.toLocaleString()} {daily.moved === 1 ? 'clip' : 'clips'} recorded
+              from a different camera view. If the camera moved, check the zones and save them again.
             </p>
           )}
           {data && (fileName || data.clips > 0) && (

@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["ADMIN_PASSWORD"] = "security-test-password"
 os.environ["AGENT_TOKEN"] = "security-test-agent-token"
 
+import numpy as np
 from fastapi.testclient import TestClient
 from PIL import Image
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
@@ -146,9 +147,13 @@ def test_private_heatmaps(client: TestClient) -> None:
         clip.touch()
         os.utime(clip, (1, 1))
         with (patch.multiple(heatmaps, CACHE=root / "heatmaps", MODEL=model, RECORDINGS_DIR=root,
+                             ZONE_VIEW=root / "zones.view",
                              review_store=heatmaps.create_store(root, "visit-reviews.json", {}),
                              zone_store=heatmaps.create_store(root, "zones.json", {})),
-              patch.object(heatmaps, "RabbitDetector"), patch.object(heatmaps, "analyze") as analyze):
+              patch.object(heatmaps, "RabbitDetector"), patch.object(heatmaps, "analyze") as analyze,
+              patch.object(heatmaps, "clip_view") as clip_view):
+            room = np.random.default_rng(0).integers(0, 255, (90, 160), dtype=np.uint8)
+            clip_view.return_value = room
             analyze.return_value = {"samples": [[i, [[0, 0, 0.3, 0.3]]] for i in (4, 5, 10, 11)]}
             heatmaps.index_recordings()
             rectangle = {"tray": [0, 0, 0.5, 0.5]}
@@ -199,8 +204,15 @@ def test_private_heatmaps(client: TestClient) -> None:
             check("Keep missed visit reports separate from detector totals",
                   updated["no_visit_clips"][0]["review"] == "missed_visit"
                   and updated["visits"] == 2 and updated["observed_seconds"] == 0.8)
+            heatmaps.save_zone_view(np.roll(room, 5, axis=1))
+            shifted = client.get(day, headers=hdr).json()
+            check("Pause zone stats but keep detections after the camera moves",
+                  shifted["moved"] == len(shifted["clips"]) == 2 and shifted["zones"]["tray"]["visits"] == 0
+                  and client.get(trends, headers=hdr).json()[1]["processed"] == 0)
+            with patch.object(stream, "latest_frame", None):
+                client.put(zones, headers=hdr, json={}).raise_for_status()
+            check("Saving zones offline clears the stored view", heatmaps.load_view(heatmaps.ZONE_VIEW) is None)
             periodic.unlink()
-            client.put(zones, headers=hdr, json={}).raise_for_status()
             heatmaps.index_recordings()
             result = client.get(day, headers=hdr).json()
             check("Clear zones without rerunning inference",
