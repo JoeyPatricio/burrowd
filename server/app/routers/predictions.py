@@ -15,6 +15,10 @@ router = APIRouter()
 MAX_EVENTS = 50
 events: list[dict] = []
 
+# The agent repeats its current label every 10 seconds.
+STALE_SECONDS = 30
+seen_at = 0.0
+
 
 class PredictionBody(BaseModel):
     label: str | None = None
@@ -24,10 +28,15 @@ class PredictionBody(BaseModel):
 @router.post("")
 @router.post("/")
 async def post_prediction(body: PredictionBody):
-    """Admin client (the agent) reports a prediction change — AGENT_TOKEN-guarded."""
+    """The agent reports a new label or repeats the current one — AGENT_TOKEN-guarded."""
+    global seen_at
     if not body.label:
         return JSONResponse(status_code=400, content={"error": "label required"})
-    events.append({"label": body.label, "confidence": body.confidence, "time": to_iso_millis(time.time())})
+    now = time.time()
+    # The same label after a gap is a new observation, so it gets its own event.
+    if not events or events[-1]["label"] != body.label or now - seen_at > STALE_SECONDS:
+        events.append({"label": body.label, "confidence": body.confidence, "time": to_iso_millis(now)})
+    seen_at = now
     while len(events) > MAX_EVENTS:
         events.pop(0)
     return {"ok": True}
@@ -39,4 +48,4 @@ async def post_prediction(body: PredictionBody):
 async def get_predictions(request: Request):
     """Public: text-only live feed (no video involved). Rate-limited (120/min,
     matches express-rate-limit's windowMs 60s max 120) so bots can't DoS it."""
-    return {"events": events}
+    return {"events": events, "stale": bool(events) and time.time() - seen_at > STALE_SECONDS}

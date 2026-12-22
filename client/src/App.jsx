@@ -34,6 +34,7 @@ function OwnerDashboard({ onLogout }) {
   const [galleryTick, setGalleryTick] = useState(0)
   const settings = useRef(null)
   const [events, setEvents] = useState([])
+  const [stale, setStale] = useState(false)
   const [predictionError, setPredictionError] = useState(false)
 
   useEffect(() => {
@@ -45,6 +46,7 @@ function OwnerDashboard({ onLogout }) {
         const data = await res.json()
         if (!active) return
         setEvents(data.events.reverse())
+        setStale(data.stale)
         setPredictionError(false)
       } catch {
         if (active) setPredictionError(true)
@@ -184,12 +186,12 @@ function OwnerDashboard({ onLogout }) {
       <main className="app-main" hidden={tab !== 'camera'}>
         <section className="col-main" aria-label="Camera">
           <AgentFeed live={monitor?.enabled === false ? false : stream?.live} health={stream?.health} detector={stream?.detector}
-            unavailable={stream?.unavailable} latest={monitor && !paused && !predictionError && stream?.live && events[0]} onClipSaved={refreshGallery} />
+            unavailable={stream?.unavailable} latest={monitor && !paused && !predictionError && !stale && stream?.live && events[0]} onClipSaved={refreshGallery} />
           <ClippingPanel clippingOn={monitor?.clipping} onToggle={() => toggle('clipping')}
             disabled={!monitor || saving} onClipSaved={refreshGallery} />
         </section>
         <aside className="col-side">
-          <ActivityLog events={events} failed={predictionError} paused={paused} />
+          <ActivityLog events={events} failed={predictionError} paused={paused} stale={stale} />
           <RecordingGallery refreshTrigger={galleryTick} />
         </aside>
       </main>

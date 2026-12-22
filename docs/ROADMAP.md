@@ -490,7 +490,7 @@ scored. It removed one false positive and lost one match. Keep tracking off.
 ## Detect gaps in monitoring
 
 - [x] Warn the owner about repeated frames, low detail and large view changes.
-- [ ] Detect stale predictions independently of label changes.
+- [x] Detect stale predictions independently of label changes.
 - [ ] Pause zone tracking when the camera moves.
 - [ ] Show camera outages and time out of view separately.
 - [ ] Suppress inactivity alerts during monitoring gaps.

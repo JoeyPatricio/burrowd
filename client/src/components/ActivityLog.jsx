@@ -1,13 +1,14 @@
 import React from 'react'
 import { LABEL_META } from '../labels.js'
 
-export default function ActivityLog({ events, paused, failed }) {
+export default function ActivityLog({ events, paused, failed, stale }) {
   const today = new Date().toDateString()
   return (
     <section className="activity-log">
       <h2>Recent activity</h2>
       {failed ? <p role="alert">Couldn’t update predictions. Retrying…</p>
         : paused ? <p>Predictions paused.{events.length > 0 && ' Previous activity appears below.'}</p>
+        : stale ? <p role="status">Predictions stopped updating. Previous activity appears below.</p>
         : !events.length && <p>No behavior predictions yet.</p>}
       <ol className="log-body">
         {events.map(({ time, label, confidence }, i) => {

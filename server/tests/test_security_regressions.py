@@ -35,7 +35,7 @@ from app import auth, rate_limit
 from app.config import ADMIN_PASSWORD, AGENT_TOKEN, DATA_DIR
 from app.lib import heatmaps
 from app.main import app
-from app.routers import stream
+from app.routers import predictions, stream
 from app.security import CSP, CSP_HTTPS
 from tests.checks import check, finish
 
@@ -247,6 +247,21 @@ def test_stream_frame_limits(client: TestClient) -> None:
         check("offline status clears health", not status["live"] and "health" not in status)
 
 
+def test_stale_predictions(client: TestClient) -> None:
+    """Repeated labels keep the feed fresh without adding events."""
+    hdr = {"X-Agent-Token": AGENT_TOKEN}
+    with patch.object(predictions, "events", []), patch.object(predictions, "time") as clock:
+        for seconds, label, count, stale in [
+            (0, "resting", 1, False), (25, "resting", 1, False), (50, None, 1, False),
+            (56, None, 1, True), (60, "resting", 2, False), (61, "grooming", 3, False),
+        ]:
+            clock.time.return_value = 1_800_000_000 + seconds
+            if label:
+                client.post("/api/predictions", json={"label": label, "confidence": 80}, headers=hdr)
+            feed = client.get("/api/predictions").json()
+            check(f"prediction feed at {seconds}s", (len(feed["events"]), feed["stale"]) == (count, stale))
+
+
 def test_forwarded_for_trust() -> None:
     """Pi review finding 8: any LAN caller could rotate X-Forwarded-For past the login limiter."""
     wrong = {"password": "wrong-password"}
@@ -340,6 +355,7 @@ def main() -> None:
         test_retired_model_routes,
         test_security_headers,
         test_stream_frame_limits,
+        test_stale_predictions,
         test_private_heatmaps,
     ):
         print(f"\n{fn.__doc__.splitlines()[0]}")

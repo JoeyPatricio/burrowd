@@ -377,7 +377,8 @@ private:
     void on_frame(std::span<const std::uint8_t> frame,
                   FfmpegCapture::Clock::time_point demuxed_at) {
         std::lock_guard lock(decision_mu_);
-        const Decision d = loop_->handle_frame(frame, now_seconds());
+        const double now = now_seconds();
+        const Decision d = loop_->handle_frame(frame, now);
         const double ms =
             std::chrono::duration<double, std::milli>(FfmpegCapture::Clock::now() - demuxed_at)
                 .count();
@@ -425,7 +426,10 @@ private:
                             loop_->params().interest_thresh, warmup, tag));
         }
 
-        if (d.publish_prediction) {
+        // Repeat an unchanged label so the server can tell steady from stale.
+        if (d.publish_prediction ||
+            (!loop_->clipping() && d.warm && now - last_published_at_ >= 10)) {
+            last_published_at_ = now;
             try {
                 client_.post_json("/api/predictions", {{"label", d.prediction.label.value_or("")},
                                                        {"confidence", d.prediction.confidence}});
@@ -452,6 +456,7 @@ private:
     std::unique_ptr<OnnxPredictor> predictor_;
     std::unique_ptr<DecisionLoop> loop_;
     std::mutex decision_mu_;
+    double last_published_at_ = 0;  // guarded by decision_mu_
     std::mutex capture_mu_;
     std::unique_ptr<FfmpegCapture> capture_;
     bool shutting_down_ = false;  // guarded by capture_mu_
