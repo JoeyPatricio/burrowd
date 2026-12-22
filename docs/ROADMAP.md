@@ -23,53 +23,67 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - For a fresh comparison, check the Pi's holdout cutoff first. Only December 21 and 22 UTC are unsampled and outside the holdout. Run `compare_day.py` with that date and label the extracted frames before running the [preview scorer](pipeline.md#compare-preview-detectors).
 - Run `ssh desktop`, then `cd ~/.cache/burrowd/detector` for the RTX 3060 training environment and runs `hires/` and `revised512/` under `runs/`.
 
-## Collect outside footage alongside local recordings
+## The goal
 
-- [ ] Request access to the [annotated rearing videos](https://pmc.ncbi.nlm.nih.gov/articles/PMC11832728/).
-- [ ] Import permitted online videos from URLs or local files.
-- [ ] Save the source URL, video ID, timestamps and usage permissions.
-- [ ] Deduplicate clips and keep each source video in one split.
-- [ ] Review candidate clips against the [ethogram](ethogram.md) before labeling.
+A daily check on whether the rabbits ate and moved as usual, with a prompt
+alert when they didn't. Sections are in the order I'd do them. Work under
+Later waits until the daily check runs, since none of it blocks it.
 
-## Put boxes around the rabbits
+## 1. Run the rabbit crop live
 
-- [ ] Run Grounding DINO on external footage.
-- [ ] Review proposed boxes in CVAT.
+The crop raised macro-F1 from 0.38 to 0.48 with the backbone the agent already
+runs. See the [December 22 results](detector-log.md#live-capable-rabbit-crop-december-22).
 
-## Turn detections into tracking
+- [x] Generate rabbit-centered training clips with a rule that uses only past frames.
+- [ ] Confirm the gain with the real GRU by running `crossval --views full crop`.
+- [ ] Give the agent 640x360 frames for the crop and keep 224x224 for motion.
+- [ ] Port the detector and `RabbitCrop` to C++ and check them against Python on saved frames.
+- [ ] Measure Pi CPU and temperature with the detector at 1 FPS while recording.
+- [ ] Allow crop models through training, export and promotion.
 
-- [ ] Integrate ByteTrack if longer tests show a benefit.
-- [ ] Save timestamped trajectories.
-- [ ] Draw movement trails.
-- [ ] Measure track breaks on longer recordings.
+## 2. Find what limits accuracy
 
-## Improve behavior recognition
+Hopping and grooming recall are near 0.3. Higher resolution, DINOv2 and
+movement features did not measurably help, so check the labels next.
 
-- [ ] Generate rabbit-centered training clips. A [first probe](detector-log.md#behavior-recognition-probe-december-21) raised macro-F1 from 0.31 to 0.40 with DINOv2. [More labels](detector-log.md#behavior-recognition-with-100-more-labels-december-22) helped again.
+- [ ] Run the [blind 25% re-code](ethogram.md#reliability-protocol). If hopping, running and grooming change between passes, tighten their definitions before labeling more.
 - [ ] Label more grooming and locomotion clips from different days.
-- [ ] Incorporate movement features.
-- [ ] Benchmark DINOv2, DINOv3 and MobileNetV4 on the same folds.
-- [ ] Compare logistic regression, MLP and GRU classifiers.
 - [ ] Implement active learning and track labeling time.
-- [ ] Run the [blind 25% re-code](ethogram.md#reliability-protocol).
 - [ ] Report macro-F1, per-class recall and confusion matrices.
 
-## Validate alerts on the running Pi
+## 3. Learn the daily routine
 
+Feeding and lying are the best recognized states, and zone visits work without
+the behavior model.
+
+- [ ] Establish activity and zone visit baselines by time of day.
+- [ ] Skip comparisons when observation coverage is low.
+- [ ] Highlight changes with supporting clips.
+- [ ] Send a daily summary of feeding, activity, zone visits and time not observed.
+- [ ] Run a 24-hour water bowl load cell trial.
+- [ ] Match visits to weight changes and check for spills, refills and drift.
+
+## 4. Validate alerts on the running Pi
+
+Start with missed feeding and long inactivity. Leave hopping, running and
+grooming out of alerts until their recall improves.
+
+- [ ] Suppress inactivity alerts during monitoring gaps.
 - [ ] Compare activity alerts with six-state behavior alerts.
 - [ ] Calibrate thresholds on out-of-fold predictions.
 - [ ] Recheck motion capture and alert streaks, since a promoted model samples every 1 s instead of 1.5 s.
-- [ ] Measure missed events, false alerts per day and notification delay.
 - [ ] Resolve the [int8 accuracy loss](../server/models/candidate/gate_result.json) or validate FP32.
 - [ ] Test recording continuity and model rollback with email disabled.
-- [ ] Evaluate the frozen model and alert policy on the temporal holdout.
+- [ ] Measure missed events, false alerts per day and notification delay.
+- [ ] Evaluate the frozen model and alert policy once on the temporal holdout.
 - [ ] Pass the [promotion checks](pipeline.md) before enabling alerts.
 
-## Detect gaps in monitoring
+## Later
 
-- [ ] Suppress inactivity alerts during monitoring gaps.
+### Recognize individual rabbits
 
-## Recognize individual rabbits
+First in line after the daily check, because a summary for the group can hide
+one rabbit that stopped eating.
 
 - [ ] Collect labeled examples of each rabbit.
 - [ ] Compare appearance embeddings with tracking alone.
@@ -77,15 +91,14 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - [ ] Flag uncertain identities for owner correction.
 - [ ] Measure identity switches and time unassigned.
 
-## Learn each rabbit's daily routine
+### Turn detections into tracking
 
-- [ ] Establish activity and zone visit baselines by time of day.
-- [ ] Highlight changes with supporting clips.
-- [ ] Skip comparisons when observation coverage is low.
-- [ ] Run a 24-hour water bowl load cell trial.
-- [ ] Match visits to weight changes and check for spills, refills and drift.
+- [ ] Integrate ByteTrack if longer tests show a benefit.
+- [ ] Save timestamped trajectories.
+- [ ] Draw movement trails.
+- [ ] Measure track breaks on longer recordings.
 
-## Recognize short events and social behavior
+### Recognize short events and social behavior
 
 - [ ] Annotate binkies, yawns and scratching as separate events.
 - [ ] Compare pose keypoints with tracked crops.
@@ -93,9 +106,26 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - [ ] Add event review and correction to the timeline.
 - [ ] Measure missed events and false detections per hour.
 
-## Test generalization beyond one room
+### Compare models again
 
-- [ ] Compare training with and without external footage. The first 29 clips made no measurable difference.
+Worth repeating once there are more labels.
+
+- [ ] Benchmark DINOv3 against MobileNetV4 on the same folds.
+- [ ] Compare logistic regression, MLP and GRU classifiers.
+
+### Test generalization beyond one room
+
+The first 29 outside clips made no measurable difference to home accuracy, so
+outside footage is only for testing other rooms and rabbits.
+
+- [ ] Request access to the [annotated rearing videos](https://pmc.ncbi.nlm.nih.gov/articles/PMC11832728/).
+- [ ] Import permitted online videos from URLs or local files.
+- [ ] Save the source URL, video ID, timestamps and usage permissions.
+- [ ] Deduplicate clips and keep each source video in one split.
+- [ ] Review candidate clips against the [ethogram](ethogram.md) before labeling.
+- [ ] Run Grounding DINO on external footage.
+- [ ] Review proposed boxes in CVAT.
+- [ ] Compare training with and without external footage.
 - [ ] Group clips by source and test on unseen rabbits and rooms.
 - [ ] Measure labeling effort for a new camera setup.
 - [ ] Reserve fresh footage for future evaluations.
@@ -151,6 +181,11 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - [x] Compare seven days of zone occupancy against sampled time and clip coverage.
 - [x] Filter reviews by status and flag clips where the detector missed every visit to a zone.
 - [x] Score missed, extra, split and merged visits against reviewed intervals.
+
+### Improve behavior recognition
+
+- [x] Benchmark DINOv2 against MobileNetV4 on the same folds.
+- [x] Test movement features from the followed box.
 
 ### Detect gaps in monitoring
 
