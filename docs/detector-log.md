@@ -56,6 +56,9 @@ repeats, using `tray.onnx`, the detector on the Pi.
 - The laptop's `server/models/rabbit.onnx` was an older detector than the one
   on the Pi. Pass `--detector ../notes/detector/tray.onnx` or copy it over
   before extracting crops.
+- The C++ port in `agent/src/crop.cpp` gave the same boxes, squares and crop
+  pixels as Python on 216 saved frames from 24 clips, on x86. The agent doesn't
+  use it yet.
 
 ## Behavior recognition with 100 more labels (December 22)
 

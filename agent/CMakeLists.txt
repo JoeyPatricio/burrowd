@@ -30,6 +30,7 @@ find_package(Catch2 3 REQUIRED)
 
 add_library(agent_core STATIC
   src/motion.cpp
+  src/crop.cpp
   src/decision.cpp
   src/inference.cpp
   src/ffmpeg.cpp
@@ -45,7 +46,7 @@ target_link_libraries(burrowd-agent PRIVATE agent_core)
 
 enable_testing()
 include(Catch)
-foreach(name motion decision inference ffmpeg server labels)
+foreach(name motion crop decision inference ffmpeg server labels)
   add_executable(test_${name} tests/test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE agent_core Catch2::Catch2WithMain)
   target_compile_definitions(test_${name} PRIVATE BURROWD_REPO_DIR="${CMAKE_SOURCE_DIR}/..")

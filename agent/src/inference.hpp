@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "crop.hpp"
+
 namespace burrowd {
 
 // Model classes in output-axis order. Mirrors server/shared/labels.py LABELS;
@@ -61,6 +63,20 @@ public:
     int num_classes() const;  // last dim of the head's output shape
     std::vector<float> embed(std::span<const float> pixel_values);  // [3,224,224] -> [1280]
     std::vector<float> classify(const std::vector<std::vector<float>>& window);  // -> logits
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// The single-class YOLO export behind RabbitCrop (server/inference/detector.py).
+class RabbitDetector {
+public:
+    explicit RabbitDetector(const std::filesystem::path& path);
+    ~RabbitDetector();
+
+    // scene: 640x360 RGB24. Boxes are in scene pixels, best score first.
+    std::vector<Box> detect(std::span<const std::uint8_t> scene);
 
 private:
     struct Impl;

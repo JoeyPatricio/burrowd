@@ -8,7 +8,8 @@ view, predictions, clips, and alerts to the server. It reads `data/.env` and
 | Module | Does |
 |---|---|
 | `src/motion` | Pixel-diff motion level, hot cells, and lighting changes |
-| `src/inference` | Frame normalization, ONNX backbone and temporal head, `promoted.json` checks |
+| `src/crop` | The rabbit crop from `server/training/crop.py`, bit-exact with Pillow and OpenCV |
+| `src/inference` | Frame normalization, ONNX backbone, temporal head and rabbit detector, `promoted.json` checks |
 | `src/decision` | Alerts, motion capture, periodic sampling and Clipping Mode |
 | `src/ffmpeg` | ffmpeg arguments and lifecycle, raw frames, and the MJPEG live view on fd 3 |
 | `src/server` | HTTP client, uploads, the pending-clip queue, and segment pruning |

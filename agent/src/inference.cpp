@@ -170,6 +170,71 @@ std::vector<float> OnnxPredictor::classify(const std::vector<std::vector<float>>
         {1, static_cast<std::int64_t>(window.size()), static_cast<std::int64_t>(dim), 0}, 3);
 }
 
+struct RabbitDetector::Impl {
+    Ort::Session session;
+    std::string input;
+    std::string output;
+    int size;
+    Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+
+    static Ort::SessionOptions options() {
+        Ort::SessionOptions options;
+        options.SetIntraOpNumThreads(2);
+        options.AddConfigEntry("session.intra_op.allow_spinning", "0");
+        return options;
+    }
+
+    explicit Impl(const std::filesystem::path& path)
+        : session(ort_env(), path.c_str(), options()),
+          input(input_name(session)),
+          output(output_name(session)) {
+        const auto in = session.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
+        const auto out = session.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
+        if (in.size() != 4 || in[0] != 1 || in[1] != 3 || in[2] <= 0 || in[2] != in[3] ||
+            out.size() != 3 || out[0] != 1 || out[1] != 5) {
+            throw std::runtime_error(
+                "Expected a square single-class YOLO export without embedded NMS");
+        }
+        size = static_cast<int>(in[2]);
+    }
+};
+
+RabbitDetector::RabbitDetector(const std::filesystem::path& path)
+    : impl_(std::make_unique<Impl>(path)) {}
+
+RabbitDetector::~RabbitDetector() = default;
+
+std::vector<Box> RabbitDetector::detect(std::span<const std::uint8_t> scene) {
+    const int size = impl_->size;
+    const std::size_t plane = static_cast<std::size_t>(size) * size;
+    const auto view = letterbox(scene, size);
+    std::vector<float> pixels(3 * plane);
+    for (std::size_t i = 0; i < plane; ++i) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            pixels[c * plane + i] = static_cast<float>(view[i * 3 + c]) / 255.0f;
+        }
+    }
+    const std::array<std::int64_t, 4> dims = {1, 3, size, size};
+    auto input = Ort::Value::CreateTensor<float>(impl_->memory, pixels.data(), pixels.size(),
+                                                 dims.data(), dims.size());
+    const char* in_names[] = {impl_->input.c_str()};
+    const char* out_names[] = {impl_->output.c_str()};
+    const auto outputs =
+        impl_->session.Run(Ort::RunOptions{nullptr}, in_names, &input, 1, out_names, 1);
+    auto boxes = rabbit_boxes({outputs[0].GetTensorData<float>(),
+                               outputs[0].GetTensorTypeAndShapeInfo().GetElementCount()});
+    // Undo letterbox's scale and centering.
+    const double scale = static_cast<double>(size) / kSceneWidth;
+    const auto pad =
+        static_cast<float>(std::nearbyint((size - std::nearbyint(kSceneHeight * scale)) / 2));
+    for (Box& box : boxes) {
+        const auto divide = static_cast<float>(scale);
+        box = {box.left / divide, (box.top - pad) / divide, box.right / divide,
+               (box.bottom - pad) / divide};
+    }
+    return boxes;
+}
+
 std::vector<float> softmax(std::span<const float> logits) {
     const float max = *std::max_element(logits.begin(), logits.end());
     std::vector<float> out(logits.size());
