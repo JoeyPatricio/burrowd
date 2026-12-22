@@ -51,14 +51,14 @@ CaptureConfig fake_config(const char* script, const fs::path& seg_dir) {
 struct Seen {
     std::mutex mu;
     std::vector<int> frames;  // first byte of each handled frame
-    std::vector<std::size_t> frame_sizes;
+    std::vector<burrowd::CameraFrame> images;
     std::vector<Clock::time_point> demuxed;
     std::vector<std::string> jpegs;
 
-    void frame(const std::vector<std::uint8_t>& bytes, Clock::time_point demuxed_at) {
+    void frame(burrowd::CameraFrame image, Clock::time_point demuxed_at) {
         std::lock_guard lock(mu);
-        frames.push_back(bytes.at(0));
-        frame_sizes.push_back(bytes.size());
+        frames.push_back(image.scene.at(0));
+        images.push_back(std::move(image));
         demuxed.push_back(demuxed_at);
     }
     void jpeg(std::string bytes) {
@@ -75,7 +75,9 @@ struct Seen {
     }
 
     FfmpegCapture::FrameHandler on_frame() {
-        return [this](std::vector<std::uint8_t> bytes, Clock::time_point at) { frame(bytes, at); };
+        return [this](burrowd::CameraFrame image, Clock::time_point at) {
+            frame(std::move(image), at);
+        };
     }
     FfmpegCapture::JpegHandler on_jpeg() {
         return [this](std::string bytes) { jpeg(std::move(bytes)); };
@@ -123,10 +125,10 @@ TEST_CASE("a slow handler does not stall the reader") {
     std::atomic<int> entered = 0;
     FfmpegCapture capture(
         fake_config("frames.sh", tmp.path),
-        [&](std::vector<std::uint8_t> bytes, Clock::time_point at) {
+        [&](burrowd::CameraFrame image, Clock::time_point at) {
             ++entered;
             std::this_thread::sleep_for(200ms);
-            seen.frame(bytes, at);
+            seen.frame(std::move(image), at);
         },
         seen.on_jpeg(), kFast);
     capture.start();
@@ -140,7 +142,10 @@ TEST_CASE("a slow handler does not stall the reader") {
     CHECK(seen.frames.size() < 20);
     CHECK(capture.frames_dropped() + seen.frames.size() == 20);
     CHECK(seen.frames.back() == 20);
-    for (auto size : seen.frame_sizes) CHECK(size == burrowd::kFrameBytes);
+    for (const auto& image : seen.images) {
+        CHECK(image.scene.size() == burrowd::kSceneBytes);
+        CHECK(image.square.size() == burrowd::kFrameBytes);
+    }
 }
 
 TEST_CASE("a handler exception does not kill the consumer") {
@@ -148,9 +153,9 @@ TEST_CASE("a handler exception does not kill the consumer") {
     Seen seen;
     FfmpegCapture capture(
         fake_config("two_frames.sh", tmp.path),
-        [&](std::vector<std::uint8_t> bytes, Clock::time_point at) {
-            if (bytes[0] == 1) throw std::runtime_error("boom");
-            seen.frame(bytes, at);
+        [&](burrowd::CameraFrame image, Clock::time_point at) {
+            if (image.scene[0] == 1) throw std::runtime_error("boom");
+            seen.frame(std::move(image), at);
         },
         seen.on_jpeg(), kFast);
     capture.start();
@@ -250,13 +255,13 @@ TEST_CASE("capture restarts after an unexpected exit") {
     Clock::time_point first_done;
     FfmpegCapture capture(
         fake_config("exit_after_frame.sh", tmp.path),
-        [&](std::vector<std::uint8_t> bytes, Clock::time_point at) {
+        [&](burrowd::CameraFrame image, Clock::time_point at) {
             if (busy.exchange(true)) overlapped = true;
             // The first handler outlives its process (which exits 200ms after
             // its frame), so the restart has to wait for it.
             const bool first = seen.frame_count() == 0;
             if (first) std::this_thread::sleep_for(500ms);
-            seen.frame(bytes, at);
+            seen.frame(std::move(image), at);
             if (first) first_done = Clock::now();
             busy = false;
         },
@@ -359,7 +364,7 @@ TEST_CASE("real ffmpeg delivers raw frames and JPEGs") {
     CaptureConfig config;
     config.ffmpeg_path = "/usr/bin/ffmpeg";
     config.camera_format = "lavfi";
-    config.camera_input = "testsrc2=size=640x360:rate=15";
+    config.camera_input = "color=red:size=640x360:rate=15,drawbox=x=320:w=320:color=blue:t=fill";
     config.frame_interval = 0.5;
     config.segment_secs = 2;
     config.seg_dir = tmp.path;
@@ -368,7 +373,25 @@ TEST_CASE("real ffmpeg delivers raw frames and JPEGs") {
     CHECK(eventually([&] { return seen.frame_count() >= 2 && seen.jpeg_count() >= 5; }, 6s));
     capture.stop_and_wait();
     CHECK(no_children());
-    for (auto size : seen.frame_sizes) CHECK(size == burrowd::kFrameBytes);
+    // Left half red, right half blue, at both sizes and down to the last row.
+    const auto red = [](const std::vector<std::uint8_t>& rgb, std::size_t pixel) {
+        return rgb.at(pixel * 3) > 200 && rgb.at(pixel * 3 + 2) < 50;
+    };
+    const auto blue = [](const std::vector<std::uint8_t>& rgb, std::size_t pixel) {
+        return rgb.at(pixel * 3) < 50 && rgb.at(pixel * 3 + 2) > 200;
+    };
+    for (const auto& image : seen.images) {
+        CHECK(image.scene.size() == burrowd::kSceneBytes);
+        CHECK(image.square.size() == burrowd::kFrameBytes);
+        for (const std::size_t y : {0, 359}) {
+            CHECK(red(image.scene, y * 640));
+            CHECK(blue(image.scene, y * 640 + 639));
+        }
+        for (const std::size_t y : {0, 223}) {
+            CHECK(red(image.square, y * 224));
+            CHECK(blue(image.square, y * 224 + 223));
+        }
+    }
     for (const auto& jpeg : seen.jpegs) {
         CHECK(jpeg.starts_with("\xFF\xD8"));
         CHECK(jpeg.ends_with("\xFF\xD9"));

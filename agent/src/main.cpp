@@ -310,9 +310,7 @@ private:
                 .frame_interval = clipping ? config_.clip_frame_interval : config_.frame_interval,
                 .segment_secs = segment_secs,
                 .seg_dir = config_.seg_dir},
-            [this](std::vector<std::uint8_t> frame, FfmpegCapture::Clock::time_point at) {
-                on_frame(frame, at);
-            },
+            [this](CameraFrame frame, FfmpegCapture::Clock::time_point at) { on_frame(frame, at); },
             [this](std::string jpeg) {
                 try {
                     live_client_.post_live_frame(jpeg);
@@ -377,11 +375,10 @@ private:
         if (enabled && (mode_changed || resuming)) start_capture();
     }
 
-    void on_frame(std::span<const std::uint8_t> frame,
-                  FfmpegCapture::Clock::time_point demuxed_at) {
+    void on_frame(const CameraFrame& frame, FfmpegCapture::Clock::time_point demuxed_at) {
         std::lock_guard lock(decision_mu_);
         const double now = now_seconds();
-        const Decision d = loop_->handle_frame(frame, now);
+        const Decision d = loop_->handle_frame(frame.square, now);
         const double ms =
             std::chrono::duration<double, std::milli>(FfmpegCapture::Clock::now() - demuxed_at)
                 .count();

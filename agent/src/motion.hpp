@@ -14,6 +14,9 @@ namespace burrowd {
 inline constexpr int kFrameSide = 224;
 inline constexpr std::size_t kFrameBytes = kFrameSide * kFrameSide * 3;  // RGB24
 inline constexpr int kPooledSide = 56;
+inline constexpr int kSceneWidth = 640;
+inline constexpr int kSceneHeight = 360;
+inline constexpr std::size_t kSceneBytes = kSceneWidth * kSceneHeight * 3;  // RGB24
 
 struct Motion {
     double level = 0.0;  // percent of pooled pixels changed, 0 on a lighting change

@@ -1,4 +1,4 @@
-// One ffmpeg process with three outputs (raw 224x224 frames on stdout,
+// One ffmpeg process with three outputs (raw frames at two sizes on stdout,
 // rolling WebM segments, MJPEG live view on fd 3), supervised and restarted
 // after an unexpected exit.
 #pragma once
@@ -25,6 +25,12 @@ struct CaptureConfig {
     std::filesystem::path seg_dir;
 };
 
+// One camera frame at both sizes, RGB24 and row-major.
+struct CameraFrame {
+    std::vector<std::uint8_t> scene;   // 640x360, the size recordings are saved at
+    std::vector<std::uint8_t> square;  // 224x224, for motion and full-frame models
+};
+
 // Golden-tested against FfmpegCapture._build_args (tests/fixtures/ffmpeg_args.json).
 std::vector<std::string> build_args(const CaptureConfig& config);
 
@@ -39,8 +45,7 @@ public:
     // Runs on the frame consumer thread, one call at a time. Frames that
     // arrive while it runs are dropped except the newest. demuxed_at is when
     // the reader finished the frame.
-    using FrameHandler =
-        std::function<void(std::vector<std::uint8_t> frame, Clock::time_point demuxed_at)>;
+    using FrameHandler = std::function<void(CameraFrame frame, Clock::time_point demuxed_at)>;
     // Runs on the live-view thread, once per complete JPEG from fd 3.
     using JpegHandler = std::function<void(std::string jpeg)>;
 

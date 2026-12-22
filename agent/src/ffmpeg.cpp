@@ -31,6 +31,10 @@ namespace {
 // Recorded segments run at a constant 15fps against real timestamps.
 constexpr int kSegmentFps = 15;
 
+// ffmpeg stacks the 640x360 frame above the 224x224 one, padded to the same
+// width, so one read always yields both sizes of the same camera frame.
+constexpr std::size_t kStackedBytes = kSceneBytes + kSceneWidth * kFrameSide * 3;
+
 // Frames are dropped silently by design (see read_frames), which is exactly
 // how a Pi falling behind the frame budget would hide. Log a line per N drops
 // so a sustained backlog is visible in the log without spamming it.
@@ -102,7 +106,7 @@ std::string_view trim(std::string_view s) {
 // declared last, so they are stopped and joined before the fds close.
 struct Process {
     struct Frame {
-        std::vector<std::uint8_t> bytes;
+        CameraFrame images;
         FfmpegCapture::Clock::time_point demuxed_at;
     };
 
@@ -169,10 +173,14 @@ std::vector<std::string> build_args(const CaptureConfig& config) {
     }
     args.insert(args.end(), {"-i", config.camera_input});
 
-    // Output 1: raw frames for inference.
+    // Output 1: raw frames for motion and inference (see kStackedBytes).
     const std::string fps = std::format("{:.4f}", 1.0 / config.frame_interval);
-    args.insert(args.end(), {"-vf", "fps=" + fps + ",scale=224:224", "-f", "rawvideo", "-pix_fmt",
-                             "rgb24", "pipe:1"});
+    args.insert(args.end(), {"-vf",
+                             "fps=" + fps +
+                                 ",split[a][b];[a]scale=640:360,format=rgb24[scene];"
+                                 "[b]scale=224:224,format=rgb24,pad=640:224[square];"
+                                 "[scene][square]vstack",
+                             "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"});
 
     // Output 2: rolling recorded segments (constant 15fps against real timestamps).
     // -g pins the keyframe interval to exactly one segment's worth of
@@ -333,15 +341,23 @@ struct FfmpegCapture::Impl {
     // the dashboard stream stall along with classification.
     void read_frames(const std::stop_token& stop, Process& p) {
         for (;;) {
-            std::vector<std::uint8_t> frame(kFrameBytes);
+            std::vector<std::uint8_t> stacked(kStackedBytes);
             std::size_t filled = 0;
-            while (filled < kFrameBytes) {
-                const std::size_t n = read_some(stop, p, p.stdout_fd.get(), frame.data() + filled,
-                                                kFrameBytes - filled);
+            while (filled < kStackedBytes) {
+                const std::size_t n = read_some(stop, p, p.stdout_fd.get(), stacked.data() + filled,
+                                                kStackedBytes - filled);
                 if (n == 0) return;
                 filled += n;
             }
             const auto demuxed_at = Clock::now();
+            CameraFrame images;
+            images.square.reserve(kFrameBytes);
+            for (int y = 0; y < kFrameSide; ++y) {
+                const auto row = stacked.begin() + kSceneBytes + y * kSceneWidth * 3;
+                images.square.insert(images.square.end(), row, row + kFrameSide * 3);
+            }
+            stacked.resize(kSceneBytes);
+            images.scene = std::move(stacked);
             {
                 std::lock_guard lock(p.slot_mu);
                 if (p.slot) {
@@ -353,7 +369,7 @@ struct FfmpegCapture::Impl {
                                         dropped));
                     }
                 }
-                p.slot = Process::Frame{std::move(frame), demuxed_at};
+                p.slot = Process::Frame{std::move(images), demuxed_at};
             }
             p.slot_cv.notify_one();
         }
@@ -369,7 +385,7 @@ struct FfmpegCapture::Impl {
                 p.slot.reset();
             }
             try {
-                on_frame(std::move(frame.bytes), frame.demuxed_at);
+                on_frame(std::move(frame.images), frame.demuxed_at);
             } catch (const std::exception& err) {
                 // One bad frame must not kill the consumer and silently end
                 // all classification for the life of the process.

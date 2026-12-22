@@ -36,7 +36,7 @@ runs. See the [December 22 results](detector-log.md#live-capable-rabbit-crop-dec
 
 - [x] Generate rabbit-centered training clips with a rule that uses only past frames.
 - [x] Confirm the gain with the real GRU by running `crossval --views full crop`.
-- [ ] Give the agent 640x360 frames for the crop and keep 224x224 for motion.
+- [x] Give the agent 640x360 frames for the crop and keep 224x224 for motion.
 - [ ] Port the detector and `RabbitCrop` to C++ and check them against Python on saved frames.
 - [ ] Measure Pi CPU and temperature with the detector at 1 FPS while recording.
 - [ ] Decide whether to ship logistic regression instead of the GRU. On the crop it scores [0.489 against 0.468](detector-log.md#the-same-crop-with-the-gru), and gate G6 requires the GRU to win.
