@@ -36,7 +36,26 @@ Three other ideas made no measurable difference:
 - 98% of frames were cropped and 2 clips had no detection at all.
 - `tray.onnx` may have trained on frames from these clips, so its boxes could
   be better here than on new footage.
-- The GRU has not been run on the crop yet.
+
+### The same crop with the GRU
+
+The gain holds with the GRU. Cropping raised its macro-F1 from 0.356 to 0.468,
+a gain of 0.112 with a 95% interval of 0.055 to 0.169. The crop won on 23 of 25
+folds. This is `crossval --views full crop` on the same 263 clips with five
+repeats, using `tray.onnx`, the detector on the Pi.
+
+| Model and input | Six-state F1 | Feeding | Lying | Sitting | Grooming | Hopping | Running |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GRU, full frame | 0.356 | 0.53 | 0.41 | 0.39 | 0.21 | 0.38 | 0.25 |
+| GRU, live crop | 0.468 | 0.71 | 0.68 | 0.49 | 0.24 | 0.26 | 0.47 |
+| Logistic regression, full frame | 0.369 | 0.51 | 0.50 | 0.51 | 0.28 | 0.20 | 0.23 |
+| Logistic regression, live crop | 0.489 | 0.70 | 0.72 | 0.48 | 0.32 | 0.27 | 0.45 |
+
+- The GRU scored 0.021 below logistic regression on the crop (interval -0.053
+  to 0.010), so a crop GRU would fail promotion gate G6 on these labels.
+- The laptop's `server/models/rabbit.onnx` was an older detector than the one
+  on the Pi. Pass `--detector ../notes/detector/tray.onnx` or copy it over
+  before extracting crops.
 
 ## Behavior recognition with 100 more labels (December 22)
 
