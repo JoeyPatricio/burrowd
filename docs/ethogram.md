@@ -166,6 +166,8 @@ an ISO-8601 timestamp and restart the server.
   or calibrates reads.
 - Capture time comes from the filename timestamp, then the file mtime. A clip
   with neither counts as holdout.
+- Imported clips are never holdout. Their labels go to `data/labels.json`, and
+  training skips them.
 - Holdout clips don't count toward the reliability sample or the clipping cap.
 - Open the holdout file once, for the final evaluation.
 

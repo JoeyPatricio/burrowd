@@ -39,8 +39,9 @@ PRE = "recording-clip-2026-09-10T10-00-00-000Z.webm"
 POST = "recording-clip-2026-09-20T10-00-00-000Z.webm"
 AT_CUT = "recording-clip-2026-09-15T00-00-00-000Z.webm"
 JUST_BEFORE = "recording-clip-2026-09-14T23-59-59-999Z.webm"
-UNSTAMPED_OLD = "recording-import-old.webm"
-UNSTAMPED_NEW = "recording-import-new.webm"
+UNSTAMPED_OLD = "recording-old.webm"
+UNSTAMPED_NEW = "recording-new.webm"
+IMPORTED = "recording-import-2026-09-20T10-00-00-000Z-abc123.webm"
 CLIPS = [PRE, POST, AT_CUT, JUST_BEFORE, UNSTAMPED_OLD, UNSTAMPED_NEW]
 
 
@@ -112,7 +113,7 @@ def test_unset_changes_nothing(client: TestClient) -> None:
 def test_cut_routes_labels(client: TestClient) -> None:
     """With a cut set, post-cut labels land only in labels.holdout.json."""
     with sandbox(CUT) as tmp:
-        for fn in CLIPS:
+        for fn in [*CLIPS, IMPORTED]:
             post(client, fn)
         labels = read(tmp, "labels.json")
         held = read(tmp, "labels.holdout.json")
@@ -120,6 +121,7 @@ def test_cut_routes_labels(client: TestClient) -> None:
         check("post-cut clip is in the holdout file", POST in held)
         check("labels.json never contains a post-cut clip",
               not ({POST, AT_CUT, UNSTAMPED_NEW} & set(labels)), str(sorted(labels)))
+        check("a clip imported after the cut is not holdout", IMPORTED in labels and IMPORTED not in held)
         check("the two files never share a clip", not (set(labels) & set(held)))
         check("holdout file keeps the flat schema", held.get(POST) == "grooming", str(held.get(POST)))
         meta = read(tmp, "labels.meta.json")
@@ -148,7 +150,7 @@ def test_unstamped_names_use_mtime(client: TestClient) -> None:
         check("old mtime -> labels.json", UNSTAMPED_OLD in read(tmp, "labels.json"))
         check("new mtime -> holdout", UNSTAMPED_NEW in read(tmp, "labels.holdout.json"))
         check("unknown capture time is treated as holdout",
-              holdout.is_holdout("recording-import-gone.webm", CUT, tmp / "recordings"))
+              holdout.is_holdout("recording-gone.webm", CUT, tmp / "recordings"))
 
 
 def test_no_bulk_move(client: TestClient) -> None:

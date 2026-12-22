@@ -16,6 +16,10 @@ the file's mtime in RECORDINGS_DIR. A clip with neither is treated as holdout
 while a cut is set. That is the conservative direction: a mis-sorted holdout
 clip costs one clip of training data, a mis-sorted training clip contaminates
 the only test the paper has of time.
+
+Imported clips are never holdout: it measures this camera only, and an import's
+name or mtime says when it was imported. Training skips them too
+(training/extract_frames.py).
 """
 import os
 import re
@@ -60,7 +64,7 @@ def capture_time(filename: str, recordings_dir: Path) -> datetime | None:
 
 
 def is_holdout(filename: str, cutoff: datetime | None, recordings_dir: Path) -> bool:
-    if cutoff is None:
+    if cutoff is None or filename.startswith("recording-import-"):
         return False
     captured = capture_time(filename, recordings_dir)
     return captured is None or captured >= cutoff

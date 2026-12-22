@@ -30,7 +30,6 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - [ ] Save the source URL, video ID, timestamps and usage permissions.
 - [ ] Deduplicate clips and keep each source video in one split.
 - [ ] Review candidate clips against the [ethogram](ethogram.md) before labeling.
-- [ ] Keep the temporal holdout exclusive to local camera footage.
 
 ## Put boxes around the rabbits
 
@@ -126,6 +125,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 
 ### Collect outside footage alongside local recordings
 
+- [x] Keep the temporal holdout exclusive to local camera footage.
 - [x] Review the [Ghent rabbit dataset](https://zenodo.org/records/7248029) for bounding boxes and keypoints.
 
 ### Put boxes around the rabbits
