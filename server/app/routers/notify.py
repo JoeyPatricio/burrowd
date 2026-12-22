@@ -18,8 +18,8 @@ router = APIRouter()
 
 # Every model class except the resting baselines is worth an alert. v1 excluded
 # the single `normal` class; v2 splits rest into lying and sitting, so this
-# subtracts the whole resting set. `out_of_view` is not in LABELS at all, so it
-# can never reach here.
+# subtracts the whole resting set. Codes the model
+# never predicts (`out_of_view`, `rearing`) are not in LABELS.
 ALERT_LABELS = {label for label in LABELS if label not in RESTING_LABELS}
 
 # notify.js's OWN label phrase map (for email subject/body text) — distinct
@@ -28,7 +28,6 @@ LABEL_PHRASE = {
     "locomotion_rapid": "doing zoomies \U0001F407\U0001F4A8",
     "locomotion": "hopping about \U0001F43E",
     "grooming": "grooming \U0001F43E",
-    "rearing": "rearing up \U0001F998",
     "feeding": "eating \U0001F96C",
 }
 

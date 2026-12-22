@@ -7,24 +7,18 @@
 // LABELS order is significant: it matches the classifier's output axis, so
 // output index i means LABELS[i]. Reordering requires a retrain.
 //
-// LABELS holds the model's classes only. `out_of_view` is a coding category,
-// not a behavior: it has to be recordable so clips with no visible rabbit stop
-// being silently coded as resting, but there is nothing to learn from it, so
-// it is excluded from the model's output space.
+// LABELS holds the model's classes only. `out_of_view` and `rearing` can be
+// labeled but not predicted: one has no rabbit to learn from, the other is too
+// rare here to learn.
 
 export const LABELS = [
   'feeding',
   'grooming',
   'locomotion',
   'locomotion_rapid',
-  'rearing',
   'resting_lying',
   'resting_sitting',
 ]
-
-export const CODING_ONLY = ['out_of_view']
-
-export const ALL_CODES = [...LABELS, ...CODING_ONLY]
 
 // The baseline states. v1 had one catch-all `normal`; v2 has two resting
 // postures, so anything asking "is this more interesting than rest" tests
@@ -49,6 +43,9 @@ export const LABEL_META = {
   resting_sitting:  { name: 'Resting (sitting)',short: 'Sitting',  color: '#a0b4ff', key: '7' },
   out_of_view:      { name: 'Out of view',      short: 'No bunny', color: '#7a8290', key: '0' },
 }
+
+// In keyboard order.
+export const ALL_CODES = Object.keys(LABEL_META)
 
 // The docs/ethogram.md version these codes implement. Mirrors
 // ETHOGRAM_VERSION in server/shared/labels.py.

@@ -16,8 +16,7 @@ namespace burrowd {
 // Model classes in output-axis order. Mirrors server/shared/labels.py LABELS;
 // tests/test_labels.cpp fails if the two drift.
 inline const std::vector<std::string> kLabels = {
-    "feeding", "grooming",      "locomotion",      "locomotion_rapid",
-    "rearing", "resting_lying", "resting_sitting",
+    "feeding", "grooming", "locomotion", "locomotion_rapid", "resting_lying", "resting_sitting",
 };
 inline const std::vector<std::string> kRestingLabels = {"resting_lying", "resting_sitting"};
 

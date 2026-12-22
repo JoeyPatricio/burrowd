@@ -24,6 +24,7 @@ recording hours. Each comparison uses the same folds and scored clips.
 - Rearing has 13 clips and none of the 100 new labels. Its recall was 0.22.
   Dropping it changed the other six by 0.001. Seven-state F1 is 0.434, so the
   headline score rises when rearing goes even though the model is no better.
+  Rearing is now label-only. Hopping and running stay separate.
 - Without the class, rearing clips were mostly called hopping or running.
 - Hopping and running are mostly confused with each other. Scored as one
   moving state, recall was 0.69 and five-state F1 was 0.59.

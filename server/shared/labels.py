@@ -8,11 +8,10 @@ the implementation of it.
 LABELS order is significant: it matches the classifier's output axis, so
 output index i means LABELS[i]. Reordering requires a retrain.
 
-LABELS holds the model's classes only. `out_of_view` is a coding category, not
-a behavior - clips with no visible rabbit have to be recordable so they stop
-being silently coded as resting, but there is nothing for the classifier to
-learn from them, so they are excluded from the output space and the training
-loaders drop them by filtering on LABELS.
+LABELS holds the model's classes only. CODING_ONLY codes can be labeled but not
+predicted, and the training loaders drop them by filtering on LABELS.
+`out_of_view` has no rabbit to learn from. `rearing` is too rare here to learn,
+but needs its own code so those clips aren't labeled as another behavior.
 """
 
 # The docs/ethogram.md version these codes implement. Stamped into every
@@ -25,13 +24,12 @@ LABELS = [
     "grooming",
     "locomotion",
     "locomotion_rapid",
-    "rearing",
     "resting_lying",
     "resting_sitting",
 ]
 
 # Coding categories that are valid labels but not model classes.
-CODING_ONLY = ["out_of_view"]
+CODING_ONLY = ["out_of_view", "rearing"]
 
 # Everything the label API will accept.
 ALL_CODES = LABELS + CODING_ONLY
@@ -53,7 +51,7 @@ def interest_score(probs) -> float:
     so change both together. `probs` is the full class distribution in LABELS
     order.
 
-    Why this is not argmax: the head can be torn between grooming and rearing
+    Why this is not argmax: the head can be torn between grooming and feeding
     while still being confident it is not resting. Argmax throws that
     agreement away and reads the frame as boring. On the v1 model's val set
     that cost 10 of 26 real events. Two resting classes make argmax easier to
@@ -70,7 +68,7 @@ def interest_score(probs) -> float:
 # Codes that must never surface on the public demo page. v1 excluded the single
 # `normal` label; a rabbit sitting still is no more of a highlight than one
 # lying down, and a clip with no rabbit in it is not a highlight at all.
-NON_HIGHLIGHT = frozenset(RESTING_LABELS) | frozenset(CODING_ONLY)
+NON_HIGHLIGHT = frozenset(RESTING_LABELS) | {"out_of_view"}
 
 LABEL_PHRASE = {
     "feeding": "Bunny is eating",

@@ -64,6 +64,8 @@ Sitting up on the hindlimbs with **both** forepaws off the ground.
 - **Onset:** the second forepaw leaves the ground.
 - **Offset:** either forepaw returns to the ground.
 - **Includes** forepaws raised against an object while the rabbit leans on it.
+- **Label only.** Keep coding it, but the model doesn't train on it or predict
+  it. Only 13 clips had been coded by December 22, 2026.
 
 ### `locomotion`
 Ordinary forward movement: hopping or walking.
@@ -177,8 +179,8 @@ archives the v1 labels.
 
 ## Where the vocabulary lives
 
-`LABELS` order maps classifier output indices to names. A vocabulary change
-touches:
+`LABELS` order maps classifier output indices to names. `CODING_ONLY` holds the
+codes the model skips. A vocabulary change touches:
 
 - `server/shared/labels.py` and `client/src/labels.js`
 - `server/app/lib/valid_labels.py` and `server/app/routers/notify.py`

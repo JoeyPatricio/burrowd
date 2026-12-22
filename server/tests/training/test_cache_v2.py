@@ -67,6 +67,7 @@ def setup(tmp: Path) -> tuple[Path, Path, Path]:
     make_clip(rec / "recording-clip-2026-08-03T10-00-00-000Z.webm", hue=300)
     labels = {fn: label for fn, label in CLIPS}
     labels["recording-clip-2026-08-03T10-00-00-000Z.webm"] = "out_of_view"
+    labels["recording-clip-2026-08-03T11-00-00-000Z.webm"] = "rearing"
     labels["recording-import-f4a816bb9866cbae.webm"] = LABELS[0]
     labels_json = tmp / "labels.json"
     labels_json.write_text(json.dumps(labels, indent=2))
@@ -118,7 +119,7 @@ def test_manifest(manifest: dict, labels_json: Path, cache_dir: Path) -> None:
           manifest["labels_sha256"] == hashlib.sha256(labels_json.read_bytes()).hexdigest())
     check("labels is the model vocabulary", manifest["labels"] == LABELS)
     names = [c["filename"] for c in manifest["clips"]]
-    check("every home model-class clip cached, out_of_view and imports skipped",
+    check("every home model-class clip cached, coding-only codes and imports skipped",
           sorted(names) == sorted(fn for fn, _ in CLIPS), f"{len(names)} clips")
     check("clip entries carry filename, label, group, variants, eval",
           all({"filename", "label", "group", "variants", "eval"} <= set(c) for c in manifest["clips"]))

@@ -59,7 +59,7 @@ def reference(tmp, *, with_cache=False):
     for r in range(CFG["repeats"]):
         pred = y.copy()
         pred[np.arange(len(y)) % (4 + r) == 0] = (pred[np.arange(len(y)) % (4 + r) == 0] + 1) % len(LABELS)
-        probabilities[r, np.arange(len(y)), pred] = .94
+        probabilities[r, np.arange(len(y)), pred] = 1 - .01 * (len(LABELS) - 1)
     folds = make_folds(names, [clip["label"] for clip in clips],
                        **{k: CFG[k] for k in ("seed", "repeats", "n_splits", "n_inner")})
     reports = [classification_report(confusion_matrix(y, p.argmax(1))) for p in probabilities]

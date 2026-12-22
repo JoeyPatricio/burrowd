@@ -14,7 +14,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - [Private preview](pipeline.md#optional-rabbit-boxes) runs YOLO11n at 512 px, up to 5 FPS.
 - The deployed `server/models/rabbit.onnx` matches `notes/detector/tray.onnx`. Both are git-ignored.
 - `HOLDOUT_CUTOFF` on the Pi is `2026-12-23`. Clips from that UTC date on are holdout and stay out of training and tuning.
-- Tracking and behavior alerts are still off. No seven-state model has been promoted.
+- Tracking and behavior alerts are still off. No behavior model has been promoted. The next one predicts six states, since `rearing` is label-only.
 - On December 22 the Pi had 305 behavior labels, 40 out-of-view clips and one unlabeled clip. 29 of the behavior labels are on imported clips.
 - `notes/rabbit-collection/` holds 112 excerpts across three galleries, 29 of them labeled on the Pi. Training skips imported clips.
 
@@ -57,7 +57,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 
 ## Validate alerts on the running Pi
 
-- [ ] Compare activity alerts with seven-state behavior alerts.
+- [ ] Compare activity alerts with six-state behavior alerts.
 - [ ] Calibrate thresholds on out-of-fold predictions.
 - [ ] Recheck motion capture and alert streaks, since a promoted model samples every 1 s instead of 1.5 s.
 - [ ] Measure missed events, false alerts per day and notification delay.

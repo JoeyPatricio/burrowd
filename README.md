@@ -6,7 +6,7 @@ feeding. You choose which clips appear on the [public demo](https://bunny-tracke
 
 ![A rabbit hopping off the couch](docs/demo.gif)
 
-Motion detection works without a trained model. To classify seven behaviors
+Motion detection works without a trained model. To classify six behaviors
 in real time and enable email alerts, [train and promote a model](docs/pipeline.md)
 and restart the camera agent.
 

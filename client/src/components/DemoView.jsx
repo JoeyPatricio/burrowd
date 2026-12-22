@@ -78,7 +78,7 @@ export default function DemoView({ onLogin }) {
         <h1 className="demo-title">burrowd</h1>
         <p className="demo-tagline">
           A machine-learning pet monitor that watches rabbits and recognizes what
-          they're doing (hopping, zoomies, grooming, rearing, feeding, resting) in
+          they're doing (hopping, zoomies, grooming, feeding, resting) in
           real time.
         </p>
         <div className="demo-status">
@@ -123,7 +123,7 @@ export default function DemoView({ onLogin }) {
           <ol className="demo-steps">
             <li><b>Capture:</b> a camera watches the bunny pen, and the agent records a clip when it detects motion.</li>
             <li><b>Embed:</b> each frame runs through a MobileNetV4 backbone, which turns it into 1280 features.</li>
-            <li><b>Classify:</b> a GRU reads the features from successive frames and picks one of seven behaviors. It was trained on 150+ hand-labeled clips.</li>
+            <li><b>Classify:</b> a GRU reads the features from successive frames and picks one of six behaviors. It was trained on 150+ hand-labeled clips.</li>
             <li><b>Alert:</b> when a non-resting behavior holds a high score for several frames during motion, the owner gets an email with the clip. A cooldown limits repeat alerts.</li>
           </ol>
           <div className="demo-chips">
