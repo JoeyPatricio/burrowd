@@ -171,7 +171,7 @@ def test_export_requires_matching_full_view_training() -> None:
         labels = Path(tmp) / "labels.json"
         labels.write_text(json.dumps({"a.webm": LABELS[0]}))
         result = {"mode": "all-clips", "cv_run_id": "test-run", "cv_arm": "gru@albu_v1",
-                  "aug_policy": "albu_v1", "view": "full", "labels_sha256": sha256_file(labels),
+                  "aug_policy": "albu_v1", "view": "full", "frame_seconds": 1.0, "labels_sha256": sha256_file(labels),
                   "ethogram_version": export_onnx.ETHOGRAM_VERSION}
         with patch.object(export_onnx, "LABELS_JSON", labels):
             export_onnx.validate_train_result(result)

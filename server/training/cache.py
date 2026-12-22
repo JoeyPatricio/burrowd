@@ -1,15 +1,15 @@
-"""Embedding cache v2: split-agnostic, two tiers.
+"""Embedding cache: split-agnostic, two tiers.
 
 Layout under the cache dir (default models/cache/):
 
-    frames/<clip>.npy          uint8 [TRAIN_FRAMES,224,224,3]  training sample
+    frames/<clip>.npy          uint8 [T,224,224,3]  training sample, T <= TRAIN_FRAMES
     frames/<clip>.eval<W>.npy  uint8 [W,224,224,3]             eval sample, window W
-    emb/<clip>.v<k>.npy        float32 [TRAIN_FRAMES,1280]     variant k (k=0 identity), legacy policy
+    emb/<clip>.v<k>.npy        float32 [T,1280]     variant k (k=0 identity), legacy policy
     emb/<clip>.<key>.v<k>.npy                                  same, any other cache key (below)
     emb/<clip>.eval<W>.npy     float32 [W,1280]                eval sample, identity, full view
     emb/<clip>.crop.eval<W>.npy                                same, crop view (training/crop.py)
-    manifest.json              schema 2, legacy policy, full view, see below
-    manifest.<key>.json        schema 2, any other cache key
+    manifest.json              schema 3, legacy policy, full view, see below
+    manifest.<key>.json        schema 3, any other cache key
 
 A cache key names one (view, aug policy) pair: "" for full/legacy, otherwise
 the non-default parts joined by dots, e.g. "albu_v1", "crop", "crop.albu_v1".
@@ -17,23 +17,23 @@ the non-default parts joined by dots, e.g. "albu_v1", "crop", "crop.albu_v1".
 Schema 1 baked the train/val split in at extraction time, because augmented
 variants were only generated for training clips. The backbone is frozen, so an
 embedding does not depend on the split; only the choice of which variants to
-generate did. Schema 2 generates everything for every clip and picks at fold
+generate did. Later schemas generate everything for every clip and pick at fold
 time: train clips contribute every variant and every window start, eval clips
 contribute only their identity eval sample.
 
-Why a separate eval sample rather than window [0, W] of variant 0: schema 1
-evaluated each held-out clip on W frames spread evenly across the whole clip
-(extract_frames(n=W)), while training clips were sampled at TRAIN_FRAMES.
-Window [0, W] of the TRAIN_FRAMES sample covers only the first half of the clip
-at different timestamps, so it would have silently changed the eval protocol
-and made new numbers incomparable with old ones. The eval tier reproduces the
-old protocol exactly. One eval tier per window length in `eval_windows`.
+Schema 3 spaces training and eval frames shared.frames.FRAME_SECONDS apart, the
+spacing the agent runs a promoted model at. Schema 2 spread them across each
+clip, so spacing varied with clip length and between tiers, and its scores are
+not comparable. Clips too short for a window at that spacing are still spread.
+
+The eval sample is the middle window of the clip, one tier per window length in
+`eval_windows`.
 
 Manifest:
-    {"schema": 2, "clips": [{"filename", "label", "group",
+    {"schema": 3, "clips": [{"filename", "label", "group",
                              "variants": [emb names, index = k],
                              "eval": {"<W>": emb name}}],
-     "window", "eval_windows", "train_frames", "backbone", "labels",
+     "window", "eval_windows", "train_frames", "frame_seconds", "backbone", "labels",
      "labels_sha256", "ethogram_version", "aug_policy", "view",
      crop view only: "roi": {clip: training.crop.estimate_roi result}}
 
@@ -44,7 +44,7 @@ from pathlib import Path
 
 import numpy as np
 
-SCHEMA = 2
+SCHEMA = 3
 DEFAULT_CACHE_DIR = Path(__file__).resolve().parent.parent / "models" / "cache"
 
 
@@ -81,13 +81,12 @@ def eval_name(filename: str, window: int, view: str = FULL_VIEW) -> str:
 
 
 def check_schema(manifest: dict, where: str = "the embedding cache") -> dict:
-    """Refuse anything but schema 2, with the fix in the message."""
+    """Refuse any other schema, with the fix in the message."""
     schema = manifest.get("schema", 1)
     if schema != SCHEMA:
         raise SystemExit(
-            f"{where} is schema {schema}; this code reads schema {SCHEMA}. Schema 1 "
-            f"baked a train/val split into the cache and cannot be reused under "
-            f"cross-validation. Archive the old cache (docs/pipeline.md, 'After an "
+            f"{where} is schema {schema}; this code reads schema {SCHEMA}. Older "
+            f"caches use a baked-in split or a different frame spacing. Archive the old cache (docs/pipeline.md, 'After an "
             f"ethogram change') and regenerate with training/extract_frames.py."
         )
     return manifest
@@ -105,7 +104,7 @@ def load_manifest(cache_dir: Path = DEFAULT_CACHE_DIR, policy: str = LEGACY_POLI
 
 def train_windows(n_frames: int, window: int) -> list[tuple[int, int]]:
     """Up to three evenly spaced window starts over a clip's training sample.
-    For the default 8-of-16 this is [0, 4, 8], schema 1's TRAIN_WINDOW_STARTS."""
+    A 12 s clip gives 12 frames, so [0, 2, 4]. An 8 s clip gives one window."""
     if window >= n_frames:
         return [(0, n_frames)]
     starts = sorted({int(s) for s in np.linspace(0, n_frames - window, num=min(3, n_frames - window + 1))})

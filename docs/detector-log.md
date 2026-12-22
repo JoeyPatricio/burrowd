@@ -3,6 +3,71 @@
 Results and rollout notes behind the [roadmap](ROADMAP.md), newest first.
 Scripts and labels under `notes/detector/` are local and git-ignored.
 
+## Behavior recognition with 100 more labels (December 22)
+
+The new labels raised macro-F1 on six states from 0.41 to 0.47. That is a
+gain of 0.058, with a 95% interval of 0.025 to 0.090 from resampling recording
+hours. Grooming recall rose from 0.11 to 0.33. The model still isn't accurate
+enough to promote.
+
+This repeats the December 21 probe with the DINOv2 crop at 1 s spacing and ten
+repeats. It scores 276 home clips from August 28 to December 22, in 152
+recording hours. Each comparison uses the same folds and scored clips.
+
+| Training clips | Six-state F1 | Feeding | Lying | Sitting | Grooming | Hopping | Running |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| December 21 labels, no rearing | 0.408 | 0.65 | 0.73 | 0.50 | 0.11 | 0.21 | 0.32 |
+| All home labels, no rearing | 0.466 | 0.65 | 0.73 | 0.55 | 0.33 | 0.27 | 0.25 |
+| All home labels, with rearing | 0.465 | 0.63 | 0.72 | 0.55 | 0.34 | 0.26 | 0.27 |
+| All home and 29 imported, no rearing | 0.460 | 0.64 | 0.74 | 0.56 | 0.31 | 0.30 | 0.21 |
+
+- Rearing has 13 clips and none of the 100 new labels. Its recall was 0.22.
+  Dropping it changed the other six by 0.001. Seven-state F1 is 0.434, so the
+  headline score rises when rearing goes even though the model is no better.
+- Without the class, rearing clips were mostly called hopping or running.
+- Hopping and running are mostly confused with each other. Scored as one
+  moving state, recall was 0.69 and five-state F1 was 0.59.
+- The 29 imported clips made no measurable difference. The training cache and
+  int8 calibration now skip imports, because their names don't identify the
+  source video and folds could split one video.
+
+## Behavior recognition probe (December 21)
+
+The recognizer runs but is not accurate enough to promote. The current
+MobileNetV4 full-frame features scored about 0.31 macro-F1 over seven
+states. DINOv2 on a crop around the rabbit scored 0.40. On four groups
+(moving, resting, feeding, other) that crop scored 0.60.
+
+The probe used the 212 usable labels from August 28 to December 15 with
+five repeats of 5-fold cross-validation grouped by recording hour. The
+classifier was logistic regression over the mean and standard deviation
+of eight frame embeddings.
+
+| Features | Old sampling | 0.5 s apart | 1 s apart |
+| --- | ---: | ---: | ---: |
+| MobileNetV4, full frame | 0.298 | 0.315 | 0.307 |
+| MobileNetV4, rabbit crop | 0.337 | 0.338 | 0.348 |
+| DINOv2, full frame | 0.278 | 0.297 | 0.293 |
+| DINOv2, rabbit crop | 0.383 | 0.402 | 0.402 |
+
+Repeats varied by 0.01 to 0.03, so the sampling differences are mostly
+noise. The old sampling trained on frames 0.5 to 0.8 s apart, scored on
+frames 1.1 to 1.6 s apart and ran live at 1.5 s. All three now use 1 s.
+
+More labels helped resting and feeding. They did not help the active
+states, shown here as recall for the DINOv2 crop.
+
+| Training clips | Macro-F1 | Feeding | Lying | Sitting | Grooming | Hopping | Running | Rearing |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 45 | 0.319 | 0.49 | 0.56 | 0.33 | 0.19 | 0.27 | 0.26 | 0.17 |
+| 85 | 0.375 | 0.64 | 0.58 | 0.51 | 0.23 | 0.24 | 0.34 | 0.09 |
+| 170 | 0.402 | 0.66 | 0.65 | 0.55 | 0.17 | 0.25 | 0.34 | 0.15 |
+
+The crop follows the box nearest the center at clip onset, using
+`tray.onnx`. Its training frames may overlap these clips, so the crops
+could be better than on new footage. Most active clips last 8 s and most
+resting clips last 12 s, so clip source may help the scores too.
+
 ## Dim and tray on December 20 UTC
 
 Keep `tray.onnx` live. On 50 fresh frames `dim.onnx` matched one more

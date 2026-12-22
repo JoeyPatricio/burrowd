@@ -88,7 +88,11 @@ PromotedModel read_promoted(const std::filesystem::path& models_dir) {
         *window > std::numeric_limits<int>::max()) {
         throw std::runtime_error("Promoted model must record a positive integer window.");
     }
-    return PromotedModel{kLabels, window->get<int>()};
+    const auto frame_seconds = manifest->find("frame_seconds");
+    if (frame_seconds == manifest->end() || !frame_seconds->is_number() || *frame_seconds <= 0) {
+        throw std::runtime_error("Promoted model must record a positive frame_seconds.");
+    }
+    return PromotedModel{kLabels, window->get<int>(), frame_seconds->get<double>()};
 }
 
 struct OnnxPredictor::Impl {

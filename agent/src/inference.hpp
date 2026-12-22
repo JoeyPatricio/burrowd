@@ -40,11 +40,12 @@ public:
 struct PromotedModel {
     std::vector<std::string> labels;
     int window = 0;
+    double frame_seconds = 0;
 };
 
 // Reads <models_dir>/promoted.json. Throws std::runtime_error when it is
 // missing, its labels differ from kLabels, its view is not "full", or its
-// window is not a positive integer (deployment.py read_promoted).
+// window or frame_seconds is not positive.
 PromotedModel read_promoted(const std::filesystem::path& models_dir);
 
 // backbone_int8.onnx + head.onnx behind FramePredictor.

@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shared.frames import extract_frames, normalize
 from shared.labels import ETHOGRAM_VERSION, LABELS
 from training.artifacts import MANIFEST_NAME, artifacts_in, sha256_file
+from training.extract_frames import load_labeled_clips
 from training.model import EMBEDDING_DIM, TemporalHead, build_backbone
 
 ROOT = Path(__file__).resolve().parent.parent.parent  # burrowd/
@@ -88,13 +89,8 @@ def export_head(window: int) -> None:
 
 
 def pick_calibration_frames(seed: int = 0) -> list[np.ndarray]:
-    labels = json.loads(LABELS_JSON.read_text())
-    # Filter on LABELS, the way extract_frames.py and calibrate_gate.py both
-    # do. `out_of_view` is a valid label but not a model class, and calibrating
-    # int8 activation ranges on footage with no rabbit in it means the quantized
-    # backbone's dynamic range is partly set by frames the model will never be
-    # asked to classify.
-    filenames = [fn for fn, label in labels.items() if label in LABELS]
+    # The same clips the cache trains on: no out_of_view, no outside footage.
+    filenames = [fn for fn, _ in load_labeled_clips(LABELS_JSON)]
     if not filenames:
         raise SystemExit(
             f"No clips with a model-class label in {LABELS_JSON}. int8 "
@@ -163,7 +159,7 @@ def validate_train_result(result: dict) -> None:
         raise SystemExit("Crop is an offline CV arm. The agent has no matching ROI preprocessing.")
     if result.get("mode") != "all-clips" or not result.get("cv_run_id"):
         raise SystemExit("Export requires a CV-selected all-clips head. Run training.train --all-clips first.")
-    if any(key not in result for key in ("cv_arm", "aug_policy", "view", "labels_sha256")):
+    if any(key not in result for key in ("cv_arm", "aug_policy", "view", "labels_sha256", "frame_seconds")):
         raise SystemExit("Training result lacks per-arm provenance. Rerun training.train --all-clips.")
     if result.get("ethogram_version") != ETHOGRAM_VERSION:
         raise SystemExit("The head uses a different ethogram. Recode and retrain before export.")
@@ -182,7 +178,7 @@ def write_manifest(out: Path, window: int | None = None, train_result: dict | No
     }
     if train_result is not None:
         manifest.update({key: train_result[key] for key in (
-            "cv_arm", "cv_run_id", "labels_sha256", "aug_policy", "view",
+            "cv_arm", "cv_run_id", "labels_sha256", "aug_policy", "view", "frame_seconds",
         )})
     (out / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest

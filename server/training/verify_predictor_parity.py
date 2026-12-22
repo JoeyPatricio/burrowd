@@ -15,7 +15,7 @@ quant_result.json; two pipelines can reach the same accuracy while predicting
 different clips, so per-clip probabilities are the stronger check, and it no
 longer depends on a file from another step.
 
-Needs a schema-2 cache with an eval sample for the deployed window.
+Needs a cache with an eval sample for the deployed window.
 
 Usage (from server/, training venv, after promote):
     .venv-train/bin/python -m training.verify_predictor_parity [--models-dir DIR] [--cache-dir DIR]

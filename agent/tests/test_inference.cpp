@@ -67,7 +67,11 @@ void write_promoted(const std::filesystem::path& dir, const json& record) {
 
 json good_record() {
     return {{"manifest",
-             {{"labels", kLabels}, {"window", 12}, {"view", "full"}, {"cv_arm", "gru@albu_v1"}}},
+             {{"labels", kLabels},
+              {"window", 12},
+              {"frame_seconds", 1.0},
+              {"view", "full"},
+              {"cv_arm", "gru@albu_v1"}}},
             {"gate_result", {{"cv", {{"gru_macro_f1", 0.61}}}}}};
 }
 
@@ -184,6 +188,7 @@ TEST_CASE("read_promoted accepts a full-view model with the current labels") {
     const auto promoted = read_promoted(dir.path);
     CHECK(promoted.labels == kLabels);
     CHECK(promoted.window == 12);
+    CHECK(promoted.frame_seconds == 1.0);
 
     auto record = good_record();
     record["manifest"].erase("view");
@@ -235,4 +240,10 @@ TEST_CASE("read_promoted refuses windows that are not positive integers") {
     auto record = good_record();
     record["manifest"].erase("window");
     CHECK(promoted_error(record) == message);
+}
+
+TEST_CASE("read_promoted refuses a model without its frame spacing") {
+    auto record = good_record();
+    record["manifest"].erase("frame_seconds");
+    CHECK(promoted_error(record) == "Promoted model must record a positive frame_seconds.");
 }

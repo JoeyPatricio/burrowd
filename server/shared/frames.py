@@ -11,6 +11,7 @@ from imageio_ffmpeg import get_ffmpeg_exe
 
 FFMPEG = get_ffmpeg_exe()
 FRAME_SIZE = 224
+FRAME_SECONDS = 1.0  # spacing the behavior model trains on and the agent runs at
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
@@ -36,15 +37,19 @@ def get_duration(path: str) -> float:
     return int(h) * 3600 + int(mi) * 60 + float(s)
 
 
-def sample_timestamps(duration: float, n: int, frac: float = 0.95) -> list[float]:
+def sample_timestamps(duration: float, n: int, frac: float = 0.95, step: float | None = None) -> list[float]:
     """n evenly-spaced timestamps across the first `frac` of the clip.
 
-    Training and inference use the same sampling scheme so both see the same
-    moments in each clip.
+    With `step`, they sit `step` seconds apart in the middle of that span. A
+    clip too short for that falls back to the even spread.
     """
     if duration <= 0:
         return [0.0] * n
     denom = (n - 1) or 1
+    span = duration * frac
+    if step is not None and step * (n - 1) <= span:
+        start = (span - step * (n - 1)) / 2
+        return [start + i * step for i in range(n)]
     return [(i / denom) * duration * frac for i in range(n)]
 
 
@@ -149,14 +154,15 @@ def extract_frames_single(path: str, n: int, size: int = FRAME_SIZE, frac: float
     return [read_frame_single(path, t, size) for t in timestamps]
 
 
-def extract_frames(path: str, n: int, size: int = FRAME_SIZE, frac: float = 0.95) -> list[np.ndarray]:
-    """n evenly-spaced frames from a clip, each uint8 HWC RGB at size x size.
+def extract_frames(path: str, n: int, size: int = FRAME_SIZE, frac: float = 0.95,
+                   step: float | None = None) -> list[np.ndarray]:
+    """n frames from a clip (see sample_timestamps), each uint8 HWC RGB at size x size.
 
     Two ffmpeg processes per clip (duration probe, then read_frames), down from
     n + 1. Byte-identical to extract_frames_single.
     """
     duration = get_duration(path)
-    timestamps = sample_timestamps(duration, n, frac)
+    timestamps = sample_timestamps(duration, n, frac, step)
     return read_frames(path, timestamps, size)
 
 

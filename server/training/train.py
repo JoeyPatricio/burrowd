@@ -316,6 +316,7 @@ def train_all_clips(cache_dir: Path, out_dir: Path, seed: int = SEED, arm: str =
     result = {
         "mode": "all-clips",
         "window": config["window"],
+        "frame_seconds": manifest["frame_seconds"],
         "lr": config["lr"],
         "epochs": config["epochs"],
         "seed": seed,

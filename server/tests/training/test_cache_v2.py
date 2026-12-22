@@ -1,4 +1,4 @@
-"""Regression gate for the schema-2 embedding cache and the single-process decode.
+"""Regression gate for the embedding cache and the single-process decode.
 
 Hermetic: synthesises short VP8 .webm clips with the bundled ffmpeg into a temp
 dir, writes a temp labels.json, and builds the cache into a temp cache dir with
@@ -52,7 +52,7 @@ class StubBackbone(torch.nn.Module):
 
 def make_clip(path: Path, hue: int) -> None:
     subprocess.run(
-        [F.FFMPEG, "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15:duration=2",
+        [F.FFMPEG, "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15:duration=12",
          "-vf", f"hue=h={hue}", "-c:v", "libvpx", "-b:v", "400k",
          "-loglevel", "error", "-y", str(path)],
         check=True,
@@ -67,6 +67,7 @@ def setup(tmp: Path) -> tuple[Path, Path, Path]:
     make_clip(rec / "recording-clip-2026-08-03T10-00-00-000Z.webm", hue=300)
     labels = {fn: label for fn, label in CLIPS}
     labels["recording-clip-2026-08-03T10-00-00-000Z.webm"] = "out_of_view"
+    labels["recording-import-f4a816bb9866cbae.webm"] = LABELS[0]
     labels_json = tmp / "labels.json"
     labels_json.write_text(json.dumps(labels, indent=2))
     return rec, labels_json, tmp / "cache"
@@ -75,13 +76,19 @@ def setup(tmp: Path) -> tuple[Path, Path, Path]:
 def build(rec: Path, labels_json: Path, cache_dir: Path, counter: list) -> dict:
     real = X.ffmpeg_extract_frames
 
-    def counting(path, n):
+    def counting(path, n, step):
         counter.append((Path(path).name, n))
-        return real(path, n=n)
+        return real(path, n=n, step=step)
 
     with patch.object(X, "ffmpeg_extract_frames", counting):
         return X.build_cache(cache_dir=cache_dir, labels_json=labels_json, recordings_dir=rec,
                              backbone=StubBackbone().eval(), backbone_name="stub")
+
+
+def test_spacing() -> None:
+    for duration in (8.0, 12.0):
+        gaps = np.diff(F.sample_timestamps(duration, WINDOW, step=F.FRAME_SECONDS))
+        check(f"{duration:g} s clip gives a window at the live spacing", np.allclose(gaps, F.FRAME_SECONDS))
 
 
 def test_decode_parity(rec: Path) -> None:
@@ -101,28 +108,28 @@ def test_decode_parity(rec: Path) -> None:
 
 
 def test_manifest(manifest: dict, labels_json: Path, cache_dir: Path) -> None:
-    """Schema 2 fields, no split baked in, every file the right shape."""
-    required = {"schema", "clips", "window", "eval_windows", "train_frames", "backbone",
+    """Manifest fields, no split baked in, every file the right shape."""
+    required = {"schema", "clips", "window", "eval_windows", "train_frames", "frame_seconds", "backbone",
                 "labels", "labels_sha256", "ethogram_version", "aug_policy"}
-    check("schema is 2", manifest.get("schema") == 2)
+    check("schema is current", manifest.get("schema") == C.SCHEMA)
     check("every required field present", required <= set(manifest), f"missing {sorted(required - set(manifest))}")
     check("no train/val keys", not ({"train", "val"} & set(manifest)))
     check("labels_sha256 is the sha256 of labels.json",
           manifest["labels_sha256"] == hashlib.sha256(labels_json.read_bytes()).hexdigest())
     check("labels is the model vocabulary", manifest["labels"] == LABELS)
     names = [c["filename"] for c in manifest["clips"]]
-    check("every model-class clip cached, out_of_view skipped",
+    check("every home model-class clip cached, out_of_view and imports skipped",
           sorted(names) == sorted(fn for fn, _ in CLIPS), f"{len(names)} clips")
     check("clip entries carry filename, label, group, variants, eval",
           all({"filename", "label", "group", "variants", "eval"} <= set(c) for c in manifest["clips"]))
 
     clip = manifest["clips"][0]
     fr = np.load(cache_dir / "frames" / f"{clip['filename']}.npy")
-    check("frames tier is uint8 [TRAIN_FRAMES,224,224,3]",
-          fr.dtype == np.uint8 and fr.shape == (TRAIN_FRAMES, 224, 224, 3), f"{fr.dtype} {fr.shape}")
+    check("a 12 s clip holds 12 training frames",
+          fr.dtype == np.uint8 and fr.shape == (12, 224, 224, 3), f"{fr.dtype} {fr.shape}")
     check(f"{AUG_COPIES + 1} variants per clip", all(len(c["variants"]) == AUG_COPIES + 1 for c in manifest["clips"]))
     v = [np.load(cache_dir / "emb" / n) for n in clip["variants"]]
-    check("variant embeddings are [TRAIN_FRAMES,1280]", all(e.shape == (TRAIN_FRAMES, 1280) for e in v))
+    check("variant embeddings are [12,1280]", all(e.shape == (12, 1280) for e in v))
     check("variants differ from each other", not np.array_equal(v[0], v[1]))
     ev = np.load(cache_dir / "emb" / clip["eval"][str(WINDOW)])
     check("eval embedding is [WINDOW,1280]", ev.shape == (WINDOW, 1280), str(ev.shape))
@@ -163,7 +170,7 @@ def test_fold_invariant(manifest: dict, cache_dir: Path) -> None:
         per_clip: dict[str, set] = {}
         for e in train:
             per_clip.setdefault(e["filename"], set()).add(e["variant"])
-            if e["windows"] != [(0, 8), (4, 12), (8, 16)]:
+            if e["windows"] != [(0, 8), (2, 10), (4, 12)]:
                 bad_train.append(e["filename"])
         if any(v != set(range(AUG_COPIES + 1)) for v in per_clip.values()) or \
                 len(per_clip) != len(fold.train):
@@ -206,6 +213,7 @@ def main() -> None:
         rec, labels_json, cache_dir = setup(tmp)
         print("\nSingle-process decode")
         test_decode_parity(rec)
+        test_spacing()
         calls: list = []
         manifest = build(rec, labels_json, cache_dir, calls)
         check("first run decodes each clip once per tier",

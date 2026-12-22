@@ -149,8 +149,8 @@ def validate_oof(data: dict, arrays: dict, *, arm: str) -> tuple[list[str], np.n
 
 
 def reference_folds(manifest: dict, reference: dict, arrays: dict, arm: str):
-    if manifest.get("schema") != 2 or manifest.get("labels") != LABELS or reference["labels"] != LABELS:
-        raise ValueError("reference manifest must use cache schema 2 and the current model vocabulary")
+    if manifest.get("schema") != 3 or manifest.get("labels") != LABELS or reference["labels"] != LABELS:
+        raise ValueError("reference manifest must use cache schema 3 and the current model vocabulary")
     for key in ("labels_sha256", "ethogram_version"):
         if not manifest.get(key) or manifest[key] != reference.get(key):
             raise ValueError(f"reference manifest and CV result disagree on {key}. Rebuild on the same labels")

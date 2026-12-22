@@ -48,7 +48,7 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
-from shared.frames import FRAME_SIZE
+from shared.frames import FRAME_SECONDS, FRAME_SIZE
 from shared.frames import extract_frames as ffmpeg_extract_frames
 from shared.motion import PIXEL_DIFF, POOLED_W, pool_luma
 
@@ -127,4 +127,4 @@ def cropped_sample(recording: str, n: int, roi: dict, full: np.ndarray) -> np.nd
     sample `full`, decoded at HI_RES and cropped, or `full` itself on fallback."""
     if roi["box"] is None:
         return full
-    return crop_frames(np.stack(ffmpeg_extract_frames(recording, n=n, size=HI_RES)), roi["box"])
+    return crop_frames(np.stack(ffmpeg_extract_frames(recording, n=n, size=HI_RES, step=FRAME_SECONDS)), roi["box"])

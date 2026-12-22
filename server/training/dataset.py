@@ -7,7 +7,7 @@ import torch
 from shared.labels import LABELS
 
 WINDOW = 8          # frames per training/eval window (matches the current model's FRAMES_PER_CLIP)
-TRAIN_FRAMES = 16    # frames extracted per training clip, to allow sliding windows
+TRAIN_FRAMES = 16    # most frames extracted per training clip, to allow sliding windows
 AUG_COPIES = 2       # matches the JS trainer: original + mirror + (AUG_COPIES - 1) jittered
 
 

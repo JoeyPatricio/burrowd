@@ -49,7 +49,7 @@ def reference(tmp, *, with_cache=False):
                 x[:, label::len(LABELS)] += 2
                 np.save(emb / variant, x)
                 np.save(emb / ev, x)
-    manifest = {"schema": 2, "labels": list(LABELS), "labels_sha256": "ab" * 32,
+    manifest = {"schema": 3, "frame_seconds": 1.0, "labels": list(LABELS), "labels_sha256": "ab" * 32,
                 "ethogram_version": ETHOGRAM_VERSION, "clips": clips,
                 "backbone": "synthetic", "aug_policy": "legacy", "window": 4,
                 "eval_windows": [4], "train_frames": 4}

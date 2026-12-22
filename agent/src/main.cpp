@@ -271,6 +271,8 @@ private:
                     predictor->num_classes(), kLabels.size()));
             }
             predictor_ = std::move(predictor);
+            // The model only saw this spacing. Motion-only runs keep AGENT_FRAME_SECONDS.
+            config_.frame_interval = promoted.frame_seconds;
         } catch (const std::exception& err) {
             predictor_.reset();
             log(std::format(
@@ -282,7 +284,8 @@ private:
         if (predictor_) {
             std::string classes;
             for (const auto& label : kLabels) classes += (classes.empty() ? "" : ", ") + label;
-            log("✓ Models ready (backend: onnxruntime; classes: " + classes + ")");
+            log(std::format("✓ Models ready (backend: onnxruntime; frame every {}s; classes: {})",
+                            config_.frame_interval, classes));
         }
     }
 

@@ -1,4 +1,4 @@
-"""Decode, augment and embed every labeled clip into the schema-2 cache
+"""Decode, augment and embed every labeled clip into the schema-3 cache
 (training/cache.py has the layout and why it is split-agnostic).
 
 Two passes. The frames pass decodes each clip once with ffmpeg and keeps the
@@ -31,8 +31,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from shared.frames import FRAME_SECONDS, get_duration, normalize
 from shared.frames import extract_frames as ffmpeg_extract_frames
-from shared.frames import normalize
 from shared.labels import ETHOGRAM_VERSION, LABELS
 from training import crop
 from training.augment import DEFAULT_POLICY, POLICIES, get_policy
@@ -63,9 +63,20 @@ def embed_frames(backbone, frames: np.ndarray) -> np.ndarray:
 
 
 def load_labeled_clips(labels_json: Path = LABELS_JSON) -> list[tuple[str, str]]:
-    """Model-class clips only. `out_of_view` and unlabeled clips are skipped."""
+    """Home-camera clips with a model-class label. `out_of_view` is skipped.
+
+    Imported clips are skipped too. Their names don't identify the source video,
+    so folds could split one video or score the model on outside footage.
+    """
     labels = json.loads(labels_json.read_text())
-    return [(fn, label) for fn, label in sorted(labels.items()) if label in LABELS]
+    return [(fn, label) for fn, label in sorted(labels.items())
+            if label in LABELS and not fn.startswith("recording-import-")]
+
+
+def train_frame_count(recording: Path) -> int:
+    """As many frames as fit at FRAME_SECONDS, at least one window."""
+    fits = int(get_duration(str(recording)) * 0.95 / FRAME_SECONDS) + 1
+    return min(TRAIN_FRAMES, max(WINDOW, fits))
 
 
 def cached_frames(path: Path, recording: Path, n: int) -> np.ndarray:
@@ -74,7 +85,7 @@ def cached_frames(path: Path, recording: Path, n: int) -> np.ndarray:
         frames = np.load(path)
         if frames.shape[0] == n and frames.dtype == np.uint8:
             return frames
-    frames = np.stack(ffmpeg_extract_frames(str(recording), n=n))
+    frames = np.stack(ffmpeg_extract_frames(str(recording), n=n, step=FRAME_SECONDS))
     np.save(path, frames)
     return frames
 
@@ -90,11 +101,12 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
     cache_dir = Path(cache_dir)
     mpath = manifest_path(cache_dir, policy.name, view)
     # Check the legacy manifest too: any policy writes into the shared frames
-    # and eval tiers, so a schema-1 dir must be archived whichever policy runs.
+    # and eval tiers, so an older dir must be archived whichever policy runs.
     for existing in {mpath, manifest_path(cache_dir)}:
-        if existing.is_file() and json.loads(existing.read_text()).get("schema", 1) != SCHEMA:
+        schema = json.loads(existing.read_text()).get("schema", 1) if existing.is_file() else SCHEMA
+        if schema != SCHEMA:
             raise SystemExit(
-                f"{existing} is a schema-1 cache. Archive it rather than writing over it "
+                f"{existing} is a schema-{schema} cache. Archive it rather than writing over it "
                 f"(docs/pipeline.md, 'After an ethogram change'), then re-run."
             )
     frames_dir, emb_dir = cache_dir / "frames", cache_dir / "emb"
@@ -111,6 +123,7 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
         "window": WINDOW,
         "eval_windows": eval_windows,
         "train_frames": TRAIN_FRAMES,
+        "frame_seconds": FRAME_SECONDS,
         "backbone": backbone_name,
         "labels": list(LABELS),
         "labels_sha256": hashlib.sha256(labels_bytes).hexdigest(),
@@ -122,7 +135,8 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
         "view": view,
         "seed": seed,
     }
-    raws = {fn: cached_frames(frames_dir / f"{fn}.npy", Path(recordings_dir) / fn, TRAIN_FRAMES)
+    raws = {fn: cached_frames(frames_dir / f"{fn}.npy", Path(recordings_dir) / fn,
+                               train_frame_count(Path(recordings_dir) / fn))
             for fn, _ in clips}
     if view != FULL_VIEW:
         manifest["crop_params"] = crop.CROP_PARAMS
@@ -138,7 +152,7 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
         recording = Path(recordings_dir) / filename
         raw = raws[filename]
         if view != FULL_VIEW:
-            raw = crop.cropped_sample(str(recording), TRAIN_FRAMES, rois[filename], raw)
+            raw = crop.cropped_sample(str(recording), len(raw), rois[filename], raw)
         # Seeded per clip, not from one shared stream, so a clip's variants do
         # not change when another clip is added or removed.
         rng = random.Random(f"{seed}:{filename}")

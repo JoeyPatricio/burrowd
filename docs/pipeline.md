@@ -1,7 +1,7 @@
 # Training pipeline
 
 Commands run from `server/`. Training needs labeled clips in
-`data/recordings/` and `data/labels.json`.
+`data/recordings/` and `data/labels.json`. It skips `recording-import-*` clips.
 
 ## The two-venv rule
 
@@ -69,8 +69,13 @@ RUN=.venv/bin/python
 $TRAIN -m training.extract_frames [--eval-windows 8 12] [--aug-policy legacy|albu_v1] [--view full|crop]
 ```
 
-Writes frames, 1280-d embeddings, and a manifest to `models/cache/`. Re-runs
-reuse the frames. `albu_v1` and `crop` are experiments: compare them with
+Writes frames, 1280-d embeddings, and a manifest to `models/cache/`. Frames
+sit one second apart (`FRAME_SECONDS` in `shared/frames.py`), so an 8-frame
+window spans 7 s and fits an 8 s clip. The exported model records the spacing
+and the agent runs at it. `AGENT_FRAME_SECONDS` only applies while no model is
+promoted. Shorter clips fall back to an even spread. Archive any cache built
+before schema 3, since its spacing varied with clip length. Re-runs reuse the
+frames. `albu_v1` and `crop` are experiments: compare them with
 `crossval --aug-policies` or `--views` and adopt only a winner. Runtime has no
 crop step, so crop heads can't be exported.
 

@@ -1,4 +1,4 @@
-"""Repeated, nested, grouped cross-validation over the schema-2 cache.
+"""Repeated, nested, grouped cross-validation over the embedding cache.
 
 This is where the project's reported numbers come from. Every arm is evaluated on the identical folds from
 training/splits.make_folds, so arms are paired and their per-fold differences
@@ -380,7 +380,7 @@ def check_caches_comparable(a: dict, b: dict, name_a: str, name_b: str) -> None:
         "clips": [(c["filename"], c["label"]) for c in a["clips"]]
                  == [(c["filename"], c["label"]) for c in b["clips"]],
         **{k: a.get(k) == b.get(k) for k in ("labels_sha256", "backbone", "eval_windows", "window",
-                                             "train_frames", "labels")},
+                                             "train_frames", "frame_seconds", "labels")},
     }
     bad = [k for k, ok in same.items() if not ok]
     if bad:

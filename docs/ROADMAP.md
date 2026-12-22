@@ -3,30 +3,25 @@
 Open work comes first and finished items are at the end. Measurements and
 rollout notes are in the [detector and camera log](detector-log.md).
 
-## Resume here (2026-12-21)
+## Resume here (2026-12-22)
 
 - [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
 - [ ] Review the provisional [December 20 boxes](detector-log.md#dim-and-tray-on-december-20-utc), starting with frames 15 and 35.
-- [ ] Set `HOLDOUT_CUTOFF` on the Pi to a date after December 20. The server log says it is unset.
 
 ### Current state
 
 - `ssh rabbit` runs the live camera under `/opt/bunny-tracker` with `bunnycam-*` services.
 - [Private preview](pipeline.md#optional-rabbit-boxes) runs YOLO11n at 512 px, up to 5 FPS.
 - The deployed `server/models/rabbit.onnx` matches `notes/detector/tray.onnx`. Both are git-ignored.
+- `HOLDOUT_CUTOFF` on the Pi is `2026-12-23`. Clips from that UTC date on are holdout and stay out of training and tuning.
 - Tracking and behavior alerts are still off. No seven-state model has been promoted.
-- The Pi's last inventory had 212 behavior labels, 33 out-of-view clips and 78 unlabeled clips.
-- `notes/rabbit-collection/` holds 112 unlabeled excerpts across three galleries. Keep them out of local evaluation.
+- On December 22 the Pi had 305 behavior labels, 40 out-of-view clips and one unlabeled clip. 29 of the behavior labels are on imported clips.
+- `notes/rabbit-collection/` holds 112 excerpts across three galleries, 29 of them labeled on the Pi. Training skips imported clips.
 
 ### Working on the detector
 
-- For a fresh comparison, check the Pi's holdout cutoff first. Use an unsampled UTC date after December 20 outside the holdout. Run `compare_day.py` with that date and label the extracted frames before running the [preview scorer](pipeline.md#compare-preview-detectors).
+- For a fresh comparison, check the Pi's holdout cutoff first. Only December 21 and 22 UTC are unsampled and outside the holdout. Run `compare_day.py` with that date and label the extracted frames before running the [preview scorer](pipeline.md#compare-preview-detectors).
 - Run `ssh desktop`, then `cd ~/.cache/burrowd/detector` for the RTX 3060 training environment and runs `hires/` and `revised512/` under `runs/`.
-
-## Make data collection smarter
-
-- [ ] Match frame sampling across training, evaluation and live inference.
-- [ ] Reserve a [temporal holdout](ethogram.md#prospective-temporal-holdout) before indexing.
 
 ## Collect outside footage alongside local recordings
 
@@ -51,7 +46,8 @@ rollout notes are in the [detector and camera log](detector-log.md).
 
 ## Improve behavior recognition
 
-- [ ] Generate rabbit-centered training clips.
+- [ ] Generate rabbit-centered training clips. A [first probe](detector-log.md#behavior-recognition-probe-december-21) raised macro-F1 from 0.31 to 0.40 with DINOv2. [More labels](detector-log.md#behavior-recognition-with-100-more-labels-december-22) helped again.
+- [ ] Label more grooming and locomotion clips from different days.
 - [ ] Incorporate movement features.
 - [ ] Benchmark DINOv2, DINOv3 and MobileNetV4 on the same folds.
 - [ ] Compare logistic regression, MLP and GRU classifiers.
@@ -63,6 +59,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 
 - [ ] Compare activity alerts with seven-state behavior alerts.
 - [ ] Calibrate thresholds on out-of-fold predictions.
+- [ ] Recheck motion capture and alert streaks, since a promoted model samples every 1 s instead of 1.5 s.
 - [ ] Measure missed events, false alerts per day and notification delay.
 - [ ] Resolve the [int8 accuracy loss](../server/models/candidate/gate_result.json) or validate FP32.
 - [ ] Test recording continuity and model rollback with email disabled.
@@ -99,7 +96,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 
 ## Test generalization beyond one room
 
-- [ ] Compare training with and without external footage.
+- [ ] Compare training with and without external footage. The first 29 clips made no measurable difference.
 - [ ] Group clips by source and test on unseen rabbits and rooms.
 - [ ] Measure labeling effort for a new camera setup.
 - [ ] Reserve fresh footage for future evaluations.
@@ -120,6 +117,8 @@ rollout notes are in the [detector and camera log](detector-log.md).
 ### Make data collection smarter
 
 - [x] Add periodic recording alongside motion capture.
+- [x] Reserve a [temporal holdout](ethogram.md#prospective-temporal-holdout) from December 23 UTC.
+- [x] Match frame sampling across training, evaluation and live inference.
 - [x] Queue the active segment on motion and reject zero-byte uploads.
 - [x] Extract and cache DINOv2 embeddings.
 - [x] Add similarity search to Label Studio.

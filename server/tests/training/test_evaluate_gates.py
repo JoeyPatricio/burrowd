@@ -82,7 +82,7 @@ def build_cache(root: Path, backbone: StubBackbone) -> Path:
                 emb = backbone(torch.from_numpy(np.stack([normalize(f) for f in frames]))).numpy()
             np.save(cache / "emb" / name, emb.astype(np.float32))
             clips.append({"filename": fn, "label": label, "group": fn, "variants": [], "eval": {str(WINDOW): name}})
-    manifest = {"schema": 2, "clips": clips, "window": WINDOW, "eval_windows": [WINDOW], "train_frames": WINDOW,
+    manifest = {"schema": 3, "frame_seconds": 1.0, "clips": clips, "window": WINDOW, "eval_windows": [WINDOW], "train_frames": WINDOW,
                 "backbone": "stub", "labels": list(LABELS), "labels_sha256": LABELS_SHA,
                 "ethogram_version": ETHOGRAM_VERSION, "aug_policy": "none"}
     (cache / "manifest.json").write_text(json.dumps(manifest))
@@ -176,7 +176,7 @@ class World:
         torch.save(state if state is not None else head.state_dict(), models / "head_state.pt")
         (models / "cv_result.json").write_text(json.dumps(cv if cv is not None else cv_result()))
         trained = {"mode": "all-clips", "window": WINDOW, "labels_sha256": LABELS_SHA,
-                   "cv_run_id": "run-1", "cv_arm": "gru", "aug_policy": "legacy", "view": "full",
+                   "cv_run_id": "run-1", "cv_arm": "gru", "aug_policy": "legacy", "view": "full", "frame_seconds": 1.0,
                    "ethogram_version": ETHOGRAM_VERSION, **(train or {})}
         (models / "train_result.json").write_text(json.dumps(trained))
         if promoted is not None:

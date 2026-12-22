@@ -1,6 +1,6 @@
 """Regression gate for training/crossval.py.
 
-Hermetic: builds a synthetic schema-2 cache in a temp dir, with embeddings
+Hermetic: builds a synthetic cache in a temp dir, with embeddings
 that carry a learnable per-class signal, and runs crossval in --quick mode on
 it. Nothing under data/ or models/ is read or written.
 
@@ -68,7 +68,7 @@ def build_cache(cache: Path, *, per_class: dict[str, int] | None = None, dominan
             np.save(emb / f"{fn}.eval{WINDOW}.npy", ev.astype(np.float32))
             clips.append({"filename": fn, "label": label, "group": group_key(fn),
                           "variants": variants, "eval": {str(WINDOW): f"{fn}.eval{WINDOW}.npy"}})
-    manifest = {"schema": 2, "clips": clips, "window": WINDOW, "eval_windows": [WINDOW],
+    manifest = {"schema": 3, "frame_seconds": 1.0, "clips": clips, "window": WINDOW, "eval_windows": [WINDOW],
                 "train_frames": FRAMES, "backbone": "synthetic", "labels": list(LABELS),
                 "labels_sha256": "ab" * 32, "ethogram_version": "test", "aug_policy": "synthetic"}
     (cache / "manifest.json").write_text(json.dumps(manifest))
