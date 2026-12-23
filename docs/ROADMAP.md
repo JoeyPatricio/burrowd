@@ -60,7 +60,7 @@ the behavior model.
 
 - [x] Log [hourly activity totals](pipeline.md#hourly-activity-log) that survive clip deletion.
 - [ ] Establish activity baselines by time of day once a week of totals exists.
-- [ ] Decide whether zone visits may use holdout clips. They skip them, so nothing after December 22 UTC counts.
+- [x] Count [zone visits on holdout clips](pipeline.md#daily-heatmaps) with the clips hidden.
 - [ ] Establish zone visit baselines by time of day.
 - [ ] Skip comparisons when observation coverage is low.
 - [ ] Highlight changes with supporting clips.

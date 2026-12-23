@@ -277,7 +277,9 @@ days with similar coverage and camera positions. The same rabbit can
 appear in overlapping zones, so percentages need not add up to 100%.
 
 The [Pi timer](../deploy/pi/README.md#7-start-the-server-and-agent) caches
-detections in `data/heatmaps/`, skipping imports and holdout clips.
+detections in `data/heatmaps/`, skipping imports. Holdout clips add to the
+visit counts, sampled seconds and trends. Their visit times, recordings,
+reviews and heatmap positions stay hidden.
 The worker processes up to five clips per run, newest first. It drops
 cached results when a recording disappears or the detector changes.
 Editing zones recalculates counts for every day using the latest layout.

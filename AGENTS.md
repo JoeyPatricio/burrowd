@@ -17,6 +17,7 @@ Clips captured on or after `HOLDOUT_CUTOFF` are reserved for one final
 evaluation. The Pi's cutoff is in the roadmap.
 
 - Never use holdout clips or `data/labels.holdout.json` for training, tuning, calibration or detector comparisons.
+- Zone visit counts may include holdout clips. Don't show those clips for review or use their counts to tune or choose a detector.
 - Check the Pi's cutoff before sampling footage. A local copy may have none set.
 - Use `server/app/lib/holdout.py` to decide whether a clip is held out.
 

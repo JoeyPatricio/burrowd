@@ -36,8 +36,6 @@ def recordings(day=None):
             continue
         if day is not None and captured.date() != day:
             continue
-        if holdout.HOLDOUT_CUTOFF is not None and captured >= holdout.HOLDOUT_CUTOFF:
-            continue
         try:
             stat = path.stat()
         except FileNotFoundError:
@@ -123,9 +121,9 @@ def trends(day: date, zones, periodic: bool):
 def daily(day: date, zones):
     stamp = model_stamp()
     reference = load_view(ZONE_VIEW)
-    totals = {name: {"observed_seconds": 0, "events": [], "no_visit_clips": []} for name in zones}
+    totals = {name: {"observed_seconds": 0, "visits": 0, "events": [], "no_visit_clips": []} for name in zones}
     clips = []
-    total = failed = moved = 0
+    total = failed = moved = held = 0
     for captured, path, stat in sorted(recordings(day)):
         total += 1
         cache = cache_path(path, stat, stamp)
@@ -136,12 +134,20 @@ def daily(day: date, zones):
         if samples is None:
             failed += 1
             continue
-        clips.append({"clip": path.name, "samples": samples})
+        # Holdout clips add to the counts, but nothing here may lead to watching or reviewing them.
+        hidden = holdout.is_holdout(path.name, holdout.HOLDOUT_CUTOFF, RECORDINGS_DIR)
+        if hidden:
+            held += 1
+        else:
+            clips.append({"clip": path.name, "samples": samples})
         if camera_moved(cache, reference):
             moved += 1
             continue
         for name, summary in summarize(samples, zones).items():
             totals[name]["observed_seconds"] += summary["observed_seconds"]
+            totals[name]["visits"] += len(summary["visits"])
+            if hidden:
+                continue
             # A changed recording, detector or rectangle needs a fresh review.
             key = [cache.stem, name, zones[name]]
             recording = {"clip": path.name, "time": captured.strftime("%H:%M:%S")}
@@ -155,10 +161,9 @@ def daily(day: date, zones):
                     "id": hashlib.sha256(json.dumps([*key, start, end]).encode()).hexdigest(),
                 })
     for zone in totals.values():
-        zone["visits"] = len(zone["events"])
         zone["observed_seconds"] = round(zone["observed_seconds"], 1)
     return {"day": day.isoformat(), "available": stamp is not None, "total": total,
-            "failed": failed, "moved": moved, "clips": clips, "zones": totals}
+            "failed": failed, "moved": moved, "held": held, "clips": clips, "zones": totals}
 
 
 def index_recordings():

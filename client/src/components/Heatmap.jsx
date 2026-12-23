@@ -35,12 +35,12 @@ const validEvent = event =>
 
 const validZone = zone =>
   Number.isFinite(zone?.observed_seconds) && zone.observed_seconds >= 0 && validCount(zone.visits) &&
-  Array.isArray(zone.events) && zone.events.length === zone.visits && zone.events.every(validEvent) &&
+  Array.isArray(zone.events) && zone.events.length <= zone.visits && zone.events.every(validEvent) &&
   Array.isArray(zone.no_visit_clips) && zone.no_visit_clips.every(clip => validRecording(clip, clipReviews))
 
 const validDaily = (body, day) =>
   body?.day === day && Array.isArray(body.clips) && body.clips.every(validRow) &&
-  validCount(body.total) && validCount(body.failed) && validCount(body.moved) && typeof body.available === 'boolean' &&
+  validCount(body.total) && validCount(body.failed) && validCount(body.moved) && validCount(body.held) && typeof body.available === 'boolean' &&
   Array.isArray(body.outages) && body.outages.every(validOutage) &&
   body.zones !== null && typeof body.zones === 'object' && Object.values(body.zones).every(validZone)
 
@@ -293,10 +293,10 @@ export default function Heatmap({ imageRef }) {
       return
     }
     try {
-      const { clips, total, failed, moved, available, zones, outages, tracked_from: trackedFrom } = await fetchDaily(value, signal)
+      const { clips, total, failed, moved, held, available, zones, outages, tracked_from: trackedFrom } = await fetchDaily(value, signal)
       if (signal.aborted) return
       const summary = summarize(clips)
-      setDaily({ total, failed, moved, available, zones, outages, trackedFrom, done: Math.min(total, summary.clips + failed) })
+      setDaily({ total, failed, moved, held, available, zones, outages, trackedFrom, done: Math.min(total, summary.clips + failed + held) })
       setData(summary)
     } catch {
       if (!signal.aborted) setError('Could not load the heatmap for this day. Use Refresh to try again.')
@@ -448,6 +448,12 @@ export default function Heatmap({ imageRef }) {
               from a different camera view. If the camera moved, check the zones and save them again.
             </p>
           )}
+          {daily?.held > 0 && (
+            <p className="heatmap-counts">
+              Counts include {daily.held.toLocaleString()} holdout {daily.held === 1 ? 'clip' : 'clips'}.
+              Their recordings, reviews and heatmap positions are hidden.
+            </p>
+          )}
           {data && (fileName || data.clips > 0) && (
             <p className="heatmap-counts">
               {data.samples.toLocaleString()} {data.samples === 1 ? 'sample' : 'samples'} from{' '}
@@ -505,7 +511,7 @@ export default function Heatmap({ imageRef }) {
                     <th scope="row">{name}</th>
                     <td>{zone.observed_seconds.toLocaleString()}</td>
                     <td>
-                      {zone.visits || zone.no_visit_clips.length ? (
+                      {zone.events.length || zone.no_visit_clips.length ? (
                         <button
                           type="button"
                           className="camera-btn"
@@ -513,12 +519,12 @@ export default function Heatmap({ imageRef }) {
                           aria-label={`Recordings for ${name}, ${zone.visits} visits`}
                           onClick={() => {
                             setExpanded(expanded === name ? null : name)
-                            selectList(zone.visits ? 'events' : 'no_visit_clips')
+                            selectList(zone.events.length ? 'events' : 'no_visit_clips')
                           }}
                         >
                           {zone.visits.toLocaleString()} {expanded === name ? '▴' : '▾'}
                         </button>
-                      ) : 0}
+                      ) : zone.visits.toLocaleString()}
                     </td>
                   </tr>
                   {expanded === name && (
@@ -526,7 +532,7 @@ export default function Heatmap({ imageRef }) {
                       <td colSpan={3}>
                         {zone.no_visit_clips.length > 0 && (
                           <div className="heatmap-visits">
-                            {zone.visits > 0 && (
+                            {zone.events.length > 0 && (
                               <label>
                                 <input type="checkbox" checked={wholeClips}
                                   onChange={e => selectList(e.target.checked ? 'no_visit_clips' : 'events')} />

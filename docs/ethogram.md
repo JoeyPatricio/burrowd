@@ -169,6 +169,8 @@ an ISO-8601 timestamp and restart the server.
 - Imported clips are never holdout. Their labels go to `data/labels.json`, and
   training skips them.
 - Holdout clips don't count toward the reliability sample or the clipping cap.
+- Zone visit counts and trends include holdout clips, with the clips hidden.
+  Don't use those counts to tune or choose a detector.
 - Open the holdout file once, for the final evaluation.
 
 Code is in `server/app/lib/holdout.py`.

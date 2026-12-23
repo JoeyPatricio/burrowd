@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -176,6 +177,15 @@ def test_private_heatmaps(client: TestClient) -> None:
             check("Review only one visit without changing counts",
                   [e["review"] for e in updated["events"]] == ["false_positive", None]
                   and updated["visits"] == 2 and updated["observed_seconds"] == 0.8)
+            week = client.get(trends + "&periodic=false", headers=hdr).json()
+            with patch.object(heatmaps.holdout, "HOLDOUT_CUTOFF", datetime(2026, 1, 2, tzinfo=UTC)):
+                held = client.get(day, headers=hdr).json()
+                check("Count holdout visits without exposing the clips",
+                      held["zones"]["tray"] == {"observed_seconds": 0.8, "visits": 2,
+                                                "events": [], "no_visit_clips": []}
+                      and held["clips"] == [] and held["held"] == held["total"] == 1
+                      and client.get(trends + "&periodic=false", headers=hdr).json() == week
+                      and client.put(url, headers=hdr, json={"review": "correct"}).status_code == 409)
             client.put(zones, headers=hdr, json={"tray": [0, 0, 0.6, 0.6]}).raise_for_status()
             check("Reject stale reviews after redrawing a zone",
                   client.put(url, headers=hdr, json={"review": "correct"}).status_code == 409
