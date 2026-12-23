@@ -14,7 +14,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - [Private preview](pipeline.md#optional-rabbit-boxes) runs YOLO11n at 512 px, up to 5 FPS.
 - The deployed `server/models/rabbit.onnx` matches `notes/detector/tray.onnx`. Both are git-ignored.
 - `HOLDOUT_CUTOFF` on the Pi is `2026-12-23`. Clips from that UTC date on are holdout and stay out of training and tuning.
-- The Pi runs commit `9041013` and the crop model from `notes/crop-candidate/`, [live since December 22](detector-log.md#crop-model-live-on-december-22). Hourly activity totals start at 00:58 UTC on December 23. It predicts six states, since `rearing` is label-only.
+- The Pi runs the crop model from `notes/crop-candidate/`, [live since December 22](detector-log.md#crop-model-live-on-december-22). Hourly activity totals start at 00:58 UTC on December 23. It predicts six states, since `rearing` is label-only.
 - Tracking and behavior alerts are still off. `AGENT_INTEREST_THRESHOLD=101` in the Pi's env file also stops the model from saving clips or suggesting labels, which would bias the holdout.
 - On December 22 the Pi had 305 behavior labels, 40 out-of-view clips and one unlabeled clip. 29 of the behavior labels are on imported clips.
 - `notes/rabbit-collection/` holds 112 excerpts across three galleries, 29 of them labeled on the Pi. Training skips imported clips.

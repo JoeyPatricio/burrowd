@@ -64,7 +64,7 @@ repeats, using `tray.onnx`, the detector on the Pi.
 
 ### Crop model live on December 22
 
-Installing commit `27109e1` and the crop model stopped capture for about 2 s.
+Installing the crop model stopped capture for about 2 s.
 Over the first 107 s the agent logged 108 frames with no gap above 1.1 s. A
 step took 162 ms at the median and 235 ms at most. The Pi used about 21% of its
 four cores at 47.2 °C. On the same clip, ffmpeg used 34% of a core against 36%
@@ -208,7 +208,7 @@ The [camera health checks](pipeline.md#check-camera-health), zone editor
 and heatmap went live on the Pi at 21:17 UTC on December 19. The server
 reported 16.5 detail and decoded five private preview frames with boxes
 enabled. The capture agent kept its PID. The detector remains `tray.onnx`.
-The rollout included the pending Label Studio fixes from `e4e05da`.
+The rollout included the pending Label Studio fixes.
 
 The heatmap check used 17 periodic clips between 17:17 and 21:17 UTC.
 The browser loaded 1,020 samples. The detector reported rabbits in 240
