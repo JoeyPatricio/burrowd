@@ -165,6 +165,10 @@ journalctl -u burrowd-agent -n 20    # expect "Models ready"
 
 If `verify` fails, copy the bundle again before starting the agent.
 
+If the Pi already has the bundle's `rabbit.onnx`, add `--exclude=rabbit.onnx` to
+the `tar` line. The heatmap cache and visit reviews are keyed on that file's
+modification time, so replacing it discards them.
+
 ## 7. Start the server and agent
 
 ```bash

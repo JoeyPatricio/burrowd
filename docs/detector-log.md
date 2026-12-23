@@ -62,6 +62,14 @@ repeats, using `tray.onnx`, the detector on the Pi.
   differed by less than 0.0001 px and the squares and pixels were identical.
   The agent uses it once a crop model is promoted.
 
+### Crop model live on December 22
+
+Installing commit `27109e1` and the crop model stopped capture for about 2 s.
+Over the first 107 s the agent logged 108 frames with no gap above 1.1 s. A
+step took 162 ms at the median and 235 ms at most. The Pi used about 21% of its
+four cores at 47.2 °C. On the same clip, ffmpeg used 34% of a core against 36%
+before, so the added 640x360 output costs nothing measurable.
+
 ### Int8 against fp32 on the Pi
 
 The agent now runs the fp32 backbone. A crop candidate trained on all 263 clips
