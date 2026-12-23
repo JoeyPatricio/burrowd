@@ -38,6 +38,7 @@ from shared.labels import ETHOGRAM_VERSION, LABELS
 from tests.checks import check, finish
 from training import evaluate as E
 from training import export_onnx, promote
+from training import train as T
 from training.model import EMBEDDING_DIM, TemporalHead
 
 WINDOW = 4
@@ -126,6 +127,8 @@ def export_backbones(out: Path, cache: Path, backbone: StubBackbone, int8: str =
     if int8 == "quantized":
         quantize_static(str(fp32), str(int8_path), FramesReader(cache), per_channel=True,
                         weight_type=QuantType.QInt8)
+    elif int8 == "unquantized":  # int8 rounding varies by CPU; this leaves it out
+        shutil.copy2(fp32, int8_path)
     else:  # "perturbed": a different network entirely, standing in for a quantization collapse
         torch.onnx.export(StubBackbone(seed=99), dummy, str(int8_path), input_names=["pixel_values"],
                           output_names=["embedding"],
@@ -149,7 +152,7 @@ def cv_result(gru: float = 0.60, logreg: float = 0.50, labels_sha: str = LABELS_
     return {"run_id": "run-1", "labels_sha256": labels_sha, "ethogram_version": ETHOGRAM_VERSION,
             "labels": list(LABELS),
             "arms": {"gru": arm(gru, fold_f1), "static_logreg": arm(logreg, [logreg] * len(fold_f1))},
-            "paired": {"corrected_resampled_t": {"p_two_sided": 0.21}}}
+            "n_clips": len(LABELS) * CLIPS_PER_CLASS, "config": {"n_splits": 5}}
 
 
 class World:
@@ -209,14 +212,16 @@ def test_good_candidate(w: World) -> dict:
     check("gate_result artifacts map equals the manifest's", written["artifacts"] == manifest["artifacts"])
     check("G7 with no promoted.json says so", res["gates"]["G7"]["detail"] == "no deployed baseline")
     check("G6 reports the paired p without requiring it",
-          res["gates"]["G6"]["corrected_paired_p"] == 0.21 and res["gates"]["G6"]["significance_required"] is False)
+          0 < res["gates"]["G6"]["baselines"]["static_logreg"]["corrected_paired_p"] < 1 and res["gates"]["G6"]["significance_required"] is False)
     check("quant_result.json carries the G4 numbers", (cand / "quant_result.json").is_file())
 
+    (models / "rabbit.onnx").write_bytes(b"preview detector")
     record = promote.promote(models_dir=models)
+    check("promoting a full-frame model keeps the preview's detector", (models / "rabbit.onnx").is_file())
     check("promote installs a passing candidate",
           all((models / name).is_file() for name in manifest["artifacts"]) and record["forced"] is None)
     check("promoted.json carries the CV headline G7 reads next time",
-          (record["gate_result"] or {}).get("cv", {}).get("gru_macro_f1") == 0.60)
+          (record["gate_result"] or {}).get("cv", {}).get("macro_f1") == 0.60)
     parity = subprocess.run(
         [sys.executable, "-m", "training.verify_predictor_parity", "--models-dir", str(models),
          "--cache-dir", str(w.cache)], capture_output=True, text=True,
@@ -292,7 +297,7 @@ def test_g6_baseline_and_labels(w: World) -> None:
 def test_g7_against_deployed(w: World) -> None:
     """G7: worse than the deployed model by more than one fold-sd fails."""
     def promoted(f1, version=ETHOGRAM_VERSION):
-        return {"gate_result": {"cv": {"gru_macro_f1": f1, "ethogram_version": version}}}
+        return {"gate_result": {"cv": {"macro_f1": f1, "ethogram_version": version}}}
     # Candidate 0.60, fold sd of (0.55, 0.60, 0.65, 0.58, 0.62) is about 0.038.
     res = w.evaluate(*w.scenario(promoted=promoted(0.70)))
     check("G7 fails 0.10 below the deployed model", not res["gates"]["G7"]["passed"], res["gates"]["G7"].get("detail", ""))
@@ -311,8 +316,7 @@ def test_selected_arm_and_provenance(w: World) -> None:
     """G6 follows the trained arm, even when the primary GRU scores better."""
     cv = cv_result(gru=0.90)
     cv["arms"]["gru@albu_v1"] = cv_result(gru=0.40)["arms"]["gru"]
-    cv["n_clips"] = len(LABELS) * CLIPS_PER_CLASS
-    cv["config"] = {"n_splits": 5}
+    cv["arms"]["static_logreg@albu_v1"] = cv["arms"]["static_logreg"]
     cv["arm_cache"] = {"gru@albu_v1": {"aug_policy": "albu_v1", "view": "full"}}
     manifest = json.loads((w.cache / "manifest.json").read_text())
     manifest["aug_policy"] = "albu_v1"
@@ -325,10 +329,10 @@ def test_selected_arm_and_provenance(w: World) -> None:
                    train_result=models / "train_result.json")
     g6 = E.gate_g6(inp)
     check("selected augmentation arm cannot borrow primary GRU's better score",
-          not g6["passed"] and g6["gru_macro_f1"] == 0.40, str(g6))
-    headline = E._gru_headline(cv, inp.arm)
+          not g6["passed"] and g6["macro_f1"] == 0.40, str(g6))
+    headline = E._headline(cv, inp.arm)
     check("deployed headline belongs to the selected arm",
-          headline["arm"] == inp.arm and headline["gru_macro_f1"] == 0.40)
+          headline["arm"] == inp.arm and headline["macro_f1"] == 0.40)
     inp.manifest["cv_arm"] = "gru"
     check("candidate and training arm mismatch blocks the gate",
           "disagree on cv_arm" in E.gate_g6(inp)["detail"])
@@ -341,6 +345,36 @@ def test_selected_arm_and_provenance(w: World) -> None:
     inp.cv["ethogram_version"] = ETHOGRAM_VERSION
     inp.cv["labels"] = list(reversed(LABELS))
     check("a reordered CV vocabulary blocks deployment", "different ordered label" in E.gate_g6(inp)["detail"])
+
+
+def test_crop_logreg(w: World) -> None:
+    """A cropped logistic regression passes every gate, and G6 holds a GRU to it."""
+    params = {"detector_sha256": "d" * 64}
+    manifest = json.loads((w.cache / "manifest.json").read_text())
+    (w.cache / "manifest.crop.json").write_text(json.dumps({**manifest, "view": "crop", "crop_params": params}))
+    entries = [{"label": c["label"], "embeddings": np.load(w.cache / "emb" / c["eval"][str(WINDOW)]),
+                "windows": [(0, WINDOW)]} for c in manifest["clips"]]
+    cv = cv_result(gru=0.45, logreg=0.40)
+    cv["arms"]["static_logreg@crop"] = cv_result(gru=0.60)["arms"]["gru"]
+    cv["arms"]["gru@crop"] = cv_result(gru=0.55)["arms"]["gru"]
+    train = {"cv_arm": "static_logreg@crop", "view": "crop", "crop_params": params}
+    models, cand = w.scenario(head=T.fit_arm("static_logreg@crop", entries, {"C": 0.01}, seed=0), cv=cv, train=train,
+                              int8="unquantized")
+    res = w.evaluate(models, cand)
+    check("every gate passes for static_logreg@crop", res["gate_passed"],
+          str([res["gates"][g]["detail"] for g in gates_failed(res)]))
+    promote.promote(models_dir=models)
+    parity = subprocess.run(
+        [sys.executable, "-m", "training.verify_predictor_parity", "--models-dir", str(models),
+         "--cache-dir", str(w.cache)], capture_output=True, text=True,
+        cwd=Path(__file__).resolve().parents[2], timeout=60,
+    )
+    check("the promoted crop model matches the runtime ring buffer", parity.returncode == 0,
+          parity.stdout + parity.stderr)
+
+    g6 = w.evaluate(*w.scenario(cv=cv, train={**train, "cv_arm": "gru@crop"}))["gates"]["G6"]
+    check("G6 fails a GRU that loses to static_logreg on its own cache", not g6["passed"]
+          and "static_logreg@crop" in g6["detail"], g6["detail"])
 
 
 def test_tampered_candidate(w: World) -> None:
@@ -369,6 +403,7 @@ def main() -> None:
             test_g6_baseline_and_labels,
             test_g7_against_deployed,
             test_selected_arm_and_provenance,
+            test_crop_logreg,
             test_tampered_candidate,
         ):
             print(f"\n{fn.__doc__.splitlines()[0]}")

@@ -227,7 +227,7 @@ def test_fits_are_deterministic(manifest: dict, cache: Path) -> None:
 
 def test_all_clips_training(cache: Path, out: Path) -> None:
     """train.py --all-clips uses CV's selections and reports no accuracy."""
-    result = T.train_all_clips(cache, out, seed=0)
+    result = T.train_all_clips(cache, out, seed=0, arm="gru")
     tr = json.loads((out / "train_result.json").read_text())
     check("train_result.json written with the window export_onnx.py needs", tr.get("window") == WINDOW)
     check("train_result.json points at cv_result.json", tr.get("cv_result") == "cv_result.json")
@@ -236,7 +236,7 @@ def test_all_clips_training(cache: Path, out: Path) -> None:
     check("head_state.pt written", (out / "head_state.pt").is_file())
     all_mean, _ = independent_stats(cache, json.loads((cache / "manifest.json").read_text()),
                                     range(result["n_clips"]))
-    check("all-clips head standardizes on all clips", torch.equal(result["emb_mean"], all_mean))
+    check("all-clips head standardizes on all clips", torch.equal(result["head"].emb_mean, all_mean))
 
     sels = [{"window": 4, "lr": 1e-3, "epochs": 5}, {"window": 8, "lr": 1e-3, "epochs": 9},
             {"window": 8, "lr": 3e-4, "epochs": 30}, {"window": 4, "lr": 1e-3, "epochs": 7}]
@@ -248,7 +248,7 @@ def test_all_clips_training(cache: Path, out: Path) -> None:
     stale["labels_sha256"] = "cd" * 32
     (out / "cv_result.json").write_text(json.dumps(stale))
     try:
-        T.train_all_clips(cache, out, seed=0)
+        T.train_all_clips(cache, out, seed=0, arm="gru")
         check("all-clips refuses a cv_result from other labels", False, "did not raise")
     except SystemExit as err:
         check("all-clips refuses a cv_result from other labels", "Re-run crossval.py" in str(err), str(err)[:200])
@@ -263,7 +263,8 @@ def test_calibrate_gate_uses_oof(out: Path) -> None:
     if not RUNTIME_PYTHON.is_file():
         check("runtime venv available for calibrate_gate", False, f"{RUNTIME_PYTHON} missing; set BT_RUNTIME_PYTHON")
         return
-    run = subprocess.run([str(RUNTIME_PYTHON), "-m", "training.calibrate_gate", "--oof", str(out / "cv_oof.npz")],
+    run = subprocess.run([str(RUNTIME_PYTHON), "-m", "training.calibrate_gate", "--arm", "gru",
+                          "--oof", str(out / "cv_oof.npz")],
                          cwd=SERVER_DIR, capture_output=True, text=True, timeout=120)
     check("calibrate_gate runs on the OOF file", run.returncode == 0, run.stdout[-400:] + run.stderr[-400:])
     check("it reports out-of-fold probabilities", "Out-of-fold probabilities for" in run.stdout)

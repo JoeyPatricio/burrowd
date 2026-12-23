@@ -25,14 +25,17 @@ G4  int8 backbone macro-F1 within 0.03 of the fp32 backbone. See "G4's eval
     set" below.
 G5  Not degenerate: the deployed (int8) pipeline must not predict a single
     class for every clip (metrics.check_degenerate).
-G6  The candidate's arm beats static_logreg in cv_result.json: gru pooled OOF
-    macro-F1 (mean over repeats) strictly above static_logreg's on the same
-    folds, and cv_result.json was computed on the labels this candidate's cache
-    holds. See "G6 and significance" below.
+G6  The candidate's arm beats its baselines in cv_result.json: pooled OOF
+    macro-F1 (mean over repeats) strictly above each one's on the same folds,
+    and cv_result.json was computed on the labels this candidate's cache
+    holds. Every arm must beat static_logreg on full frames. A gru must also
+    beat static_logreg on its own cache, so a recurrent head never ships
+    where the simpler one does as well. Full-frame static_logreg itself must
+    beat majority. See "G6 and significance" below.
 G7  Not worse than the deployed model by more than one fold-sd: the
-    candidate's gru pooled OOF macro-F1 must be at least the deployed one's
+    candidate's pooled OOF macro-F1 must be at least the deployed one's
     (recorded in models/promoted.json at its promotion) minus the sd of the
-    candidate's per-outer-fold gru macro-F1. With no promoted.json, or one
+    candidate's per-outer-fold macro-F1. With no promoted.json, or one
     whose gate result has no CV headline (a first run, or a --force with no
     gate), it passes with detail "no deployed baseline". If the deployed
     model was scored under a different ethogram version the numbers measure
@@ -50,13 +53,13 @@ macro-F1s are in-sample and are NOT accuracy results; only their difference
 is the gate. The fp32/int8 argmax agreement rate is reported alongside, since
 it is the more sensitive view of the same damage.
 
-G6 and significance. G6 requires gru to beat static_logreg on the point
-estimate and reports the Nadeau-Bengio corrected paired p-value, but does not
-require significance. At n=112 with 5 outer folds the corrected test has
-little power: a real 3-5 point gain will usually not reach p < 0.05, and a
-gate that demanded it would block most genuine improvements. The gate's job is
-to stop shipping a temporal head that loses to its own static baseline; the
-significance claim belongs in the paper, where the p-value is reported as is.
+G6 and significance. G6 requires beating the baselines on the point estimate
+and reports the Nadeau-Bengio corrected paired p-value against each, but does
+not require significance. At a few hundred clips with 5 outer folds the
+corrected test has little power: a real 3-5 point gain will usually not reach
+p < 0.05, and a gate that demanded it would block most genuine improvements.
+The significance claim belongs in the write-up, where the p-value is reported
+as is.
 
 Also writes candidate/quant_result.json, the G4 numbers on their own.
 
@@ -82,9 +85,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shared.frames import normalize
 from shared.labels import ETHOGRAM_VERSION, LABELS
 from training.artifacts import GATE_RESULT_NAME, MANIFEST_NAME, artifacts_in, sha256_file
-from training.cache import DEFAULT_CACHE_DIR, LEGACY_POLICY, load_manifest
+from training.cache import DEFAULT_CACHE_DIR, FULL_VIEW, LEGACY_POLICY, load_manifest
 from training.metrics import check_degenerate, confusion_matrix, macro_f1
-from training.model import TemporalHead
+from training.model import load_head
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
@@ -141,10 +144,8 @@ class Inputs:
         self.window = int(self.window)
 
         self.arm = self.train_result.get("cv_arm", "gru")
-        if (self.train_result.get("view", "full") != "full"
-                or self.manifest.get("view", "full") != "full"):
-            raise SystemExit("Crop is an offline CV arm. The agent has no matching ROI preprocessing.")
-        self.cache = load_manifest(self.cache_dir, self.train_result.get("aug_policy", LEGACY_POLICY))
+        self.view = self.train_result.get("view", FULL_VIEW)
+        self.cache = load_manifest(self.cache_dir, self.train_result.get("aug_policy", LEGACY_POLICY), self.view)
         key = str(self.window)
         if key not in {str(w) for w in self.cache["eval_windows"]}:
             raise SystemExit(
@@ -212,9 +213,7 @@ def gate_g2(inp: Inputs) -> dict:
 
 
 def gate_g3(inp: Inputs) -> dict:
-    head = TemporalHead()
-    head.load_state_dict(torch.load(inp.head_state, weights_only=True))  # strict: a stale width raises
-    head.eval()
+    head = load_head(inp.head_state, inp.arm)
     with torch.no_grad():
         torch_logits = head(torch.from_numpy(inp.embeddings)).numpy()
     onnx_logits = _run_head(_session(inp.path(HEAD)), inp.embeddings)
@@ -251,17 +250,17 @@ def gate_g5(inp: Inputs, probs: dict) -> dict:
             "detail": f"int8 pipeline predicts {len(predicted)} distinct classes: {predicted}"}
 
 
-def _gru_headline(cv: dict, arm: str = "gru") -> dict:
-    gru = cv["arms"][arm]
-    folds = np.array([f["macro_f1"] for f in gru["per_fold"]])
+def _headline(cv: dict, arm: str = "gru") -> dict:
+    scores = cv["arms"][arm]
+    folds = np.array([f["macro_f1"] for f in scores["per_fold"]])
     return {
         "arm": arm,
         "run_id": cv.get("run_id"),
         "labels_sha256": cv.get("labels_sha256"),
         "ethogram_version": cv.get("ethogram_version"),
-        "gru_macro_f1": gru["pooled_oof"]["macro_f1"]["mean"],
-        "gru_macro_f1_sd_repeats": gru["pooled_oof"]["macro_f1"]["sd"],
-        "gru_fold_sd": float(folds.std(ddof=1)) if len(folds) > 1 else 0.0,
+        "macro_f1": scores["pooled_oof"]["macro_f1"]["mean"],
+        "macro_f1_sd_repeats": scores["pooled_oof"]["macro_f1"]["sd"],
+        "fold_sd": float(folds.std(ddof=1)) if len(folds) > 1 else 0.0,
     }
 
 
@@ -279,7 +278,7 @@ def gate_g6(inp: Inputs) -> dict:
             problems.append(f"{name} uses a different ordered label vocabulary")
     if cv.get("config", {}).get("quick"):
         problems.append("cv_result.json is a --quick smoke run, not deployment evidence")
-    for key in ("cv_arm", "cv_run_id", "labels_sha256", "aug_policy", "view"):
+    for key in ("cv_arm", "cv_run_id", "labels_sha256", "aug_policy", "view", "crop_params"):
         if key in inp.manifest and inp.manifest[key] != inp.train_result.get(key):
             problems.append(f"candidate manifest and train_result.json disagree on {key}")
     if cv.get("labels_sha256") != inp.cache.get("labels_sha256"):
@@ -288,53 +287,61 @@ def gate_g6(inp: Inputs) -> dict:
     if tr_sha is not None and tr_sha != cv.get("labels_sha256"):
         problems.append("the candidate's head was trained on different labels than cv_result.json")
     tr_run = inp.train_result.get("cv_run_id")
+    if inp.train_result.get("crop_params") != inp.cache.get("crop_params"):
+        problems.append("the crop rule or detector changed since training")
     if tr_run is not None and tr_run != cv.get("run_id"):
         problems.append(f"train_result.json took its config from CV run {tr_run}, not {cv.get('run_id')}")
     arms = cv.get("arms", {})
-    if arm not in arms or "static_logreg" not in arms:
-        return {"passed": False, "detail": f"cv_result.json lacks the {arm} or static_logreg arm"}
+    baselines = sorted({"static_logreg", arm.replace("gru", "static_logreg", 1)} - {arm}) or ["majority"]
+    missing = [a for a in (arm, *baselines) if a not in arms]
+    if missing:
+        return {"passed": False, "detail": f"cv_result.json lacks {', '.join(missing)}"}
     cache = cv.get("arm_cache", {}).get(arm)
-    if cache is not None and cache != {"aug_policy": inp.train_result.get("aug_policy", LEGACY_POLICY), "view": "full"}:
+    if cache is not None and cache != {"aug_policy": inp.train_result.get("aug_policy", LEGACY_POLICY), "view": inp.view}:
         problems.append("the head's cache differs from its selected CV arm")
-    gru = arms[arm]["pooled_oof"]["macro_f1"]["mean"]
-    logreg = arms["static_logreg"]["pooled_oof"]["macro_f1"]["mean"]
-    p = ((cv.get("paired") or {}).get("corrected_resampled_t") or {}).get("p_two_sided")
-    if arm != "gru":
-        from training.crossval import paired_comparison
+    from training.crossval import paired_comparison
 
-        paired = paired_comparison({a: arms[a]["per_fold"] for a in (arm, "static_logreg")},
-                                   arm, "static_logreg", cv["n_clips"], cv["config"]["n_splits"])
-        p = paired["corrected_resampled_t"]["p_two_sided"]
-    if not gru > logreg:
-        problems.append(f"{arm} does not beat static_logreg ({gru:.3f} vs {logreg:.3f})")
-    p_text = f"{p:.3f}" if p is not None else "n/a"
-    return {"passed": not problems, "arm": arm, "gru_macro_f1": gru, "static_logreg_macro_f1": logreg,
-            "corrected_paired_p": p, "significance_required": False,
+    score = arms[arm]["pooled_oof"]["macro_f1"]["mean"]
+    beaten = {}
+    for name in baselines:
+        paired = paired_comparison({a: arms[a]["per_fold"] for a in (arm, name)}, arm, name,
+                                   cv["n_clips"], cv["config"]["n_splits"])
+        beaten[name] = {"macro_f1": arms[name]["pooled_oof"]["macro_f1"]["mean"],
+                        "corrected_paired_p": paired["corrected_resampled_t"]["p_two_sided"]}
+        if not score > beaten[name]["macro_f1"]:
+            problems.append(f"{arm} does not beat {name} ({score:.3f} vs {beaten[name]['macro_f1']:.3f})")
+
+    def text(name: str) -> str:
+        p = beaten[name]["corrected_paired_p"]
+        return f"{name} {beaten[name]['macro_f1']:.3f} (corrected paired p = {'n/a' if p is None else f'{p:.3f}'})"
+
+    return {"passed": not problems, "arm": arm, "macro_f1": score, "baselines": beaten,
+            "significance_required": False,
             "detail": "; ".join(problems) if problems else
-            f"{arm} {gru:.3f} > static_logreg {logreg:.3f} (corrected paired p = {p_text}, reported, not required)"}
+            f"{arm} {score:.3f} > {', '.join(map(text, baselines))}. p is reported, not required"}
 
 
 def gate_g7(inp: Inputs) -> dict:
     if inp.cv is None or inp.arm not in inp.cv.get("arms", {}):
         return {"passed": False, "detail": "no candidate CV headline to compare"}
-    cand = _gru_headline(inp.cv, inp.arm)
+    cand = _headline(inp.cv, inp.arm)
     promoted_path = inp.models_dir / "promoted.json"
     baseline = None
     if promoted_path.is_file():
         promoted = json.loads(promoted_path.read_text())
         baseline = ((promoted.get("gate_result") or {}).get("cv")) or None
-    if baseline is None or baseline.get("gru_macro_f1") is None:
-        return {"passed": True, "detail": "no deployed baseline", "candidate": cand["gru_macro_f1"]}
+    if baseline is None or baseline.get("macro_f1") is None:
+        return {"passed": True, "detail": "no deployed baseline", "candidate": cand["macro_f1"]}
     if baseline.get("ethogram_version") != cand["ethogram_version"]:
-        return {"passed": True, "candidate": cand["gru_macro_f1"], "deployed": baseline["gru_macro_f1"],
+        return {"passed": True, "candidate": cand["macro_f1"], "deployed": baseline["macro_f1"],
                 "detail": f"deployed model was scored under ethogram {baseline.get('ethogram_version')}, "
                           f"candidate under {cand['ethogram_version']}: not comparable, not compared"}
-    floor = baseline["gru_macro_f1"] - cand["gru_fold_sd"]
-    ok = cand["gru_macro_f1"] >= floor
-    return {"passed": ok, "candidate": cand["gru_macro_f1"], "deployed": baseline["gru_macro_f1"],
-            "fold_sd": cand["gru_fold_sd"],
-            "detail": f"candidate {cand['gru_macro_f1']:.3f} vs deployed {baseline['gru_macro_f1']:.3f} "
-                      f"minus one fold-sd {cand['gru_fold_sd']:.3f} = floor {floor:.3f}"}
+    floor = baseline["macro_f1"] - cand["fold_sd"]
+    ok = cand["macro_f1"] >= floor
+    return {"passed": ok, "candidate": cand["macro_f1"], "deployed": baseline["macro_f1"],
+            "fold_sd": cand["fold_sd"],
+            "detail": f"candidate {cand['macro_f1']:.3f} vs deployed {baseline['macro_f1']:.3f} "
+                      f"minus one fold-sd {cand['fold_sd']:.3f} = floor {floor:.3f}"}
 
 
 def _guarded(fn, *args) -> dict:
@@ -388,7 +395,7 @@ def evaluate(*, candidate_dir: Path, models_dir: Path = MODELS_DIR, cache_dir: P
         "window": inp.window,
         "n_clips": len(inp.y),
         "ethogram_version": ETHOGRAM_VERSION,
-        "cv": _guarded(_gru_headline, inp.cv, inp.arm) if inp.cv else None,
+        "cv": _guarded(_headline, inp.cv, inp.arm) if inp.cv else None,
         "created_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
     }
     inp.candidate_dir.joinpath(GATE_RESULT_NAME).write_text(json.dumps(result, indent=2) + "\n")

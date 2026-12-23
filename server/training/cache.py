@@ -4,6 +4,7 @@ Layout under the cache dir (default models/cache/):
 
     frames/<clip>.npy          uint8 [T,224,224,3]  training sample, T <= TRAIN_FRAMES
     frames/<clip>.eval<W>.npy  uint8 [W,224,224,3]             eval sample, window W
+    frames/<clip>.crop.eval<W>.npy                             same, crop view
     emb/<clip>.v<k>.npy        float32 [T,1280]     variant k (k=0 identity), legacy policy
     emb/<clip>.<key>.v<k>.npy                                  same, any other cache key (below)
     emb/<clip>.eval<W>.npy     float32 [W,1280]                eval sample, identity, full view
@@ -57,6 +58,7 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parent.parent / "models" / "cache"
 LEGACY_POLICY = "legacy"
 FULL_VIEW = "full"
 VIEWS = (FULL_VIEW, "crop")
+SHIPPED_ARM = "static_logreg@crop"  # the crossval arm train.py deploys by default
 
 
 def cache_key(policy: str = LEGACY_POLICY, view: str = FULL_VIEW) -> str:

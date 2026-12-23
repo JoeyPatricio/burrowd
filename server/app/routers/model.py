@@ -32,7 +32,7 @@ def _read_deployed_model() -> dict:
         "exists": True,
         "savedAt": to_iso_millis(saved_at),
         "labels": manifest["labels"],
-        "cvMacroF1": cv.get("gru_macro_f1"),
+        "cvMacroF1": cv.get("macro_f1"),
         "window": manifest["window"],
         "arm": manifest.get("cv_arm"),
     }

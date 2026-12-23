@@ -207,7 +207,7 @@ def test_crossval_paired_policies(tmp: Path) -> None:
           str(sorted(paired["arms"])))
     check("primary gru result unchanged by adding a policy",
           paired["arms"]["gru"]["pooled_oof"] == base["arms"]["gru"]["pooled_oof"])
-    pc = paired.get("paired_aug_policy", {}).get("albu_v1", {})
+    pc = paired.get("paired_extra", {}).get("gru@albu_v1", {})
     check("corrected paired test gru@albu_v1 vs gru reported",
           "p_two_sided" in pc.get("corrected_resampled_t", {}), str(pc)[:200])
     check("both arms scored on the same folds", len(pc.get("differences", [])) ==
@@ -237,7 +237,7 @@ def test_crossval_paired_policies(tmp: Path) -> None:
                                         cache_dir=cache)
     stacked = np.concatenate([e["embeddings"] for e in policy_entries]).mean(axis=0)
     check("all-clips fit standardizes on the chosen policy's embeddings",
-          np.allclose(result["emb_mean"].numpy(), stacked, atol=1e-5))
+          np.allclose(result["head"].emb_mean.numpy(), stacked, atol=1e-5))
 
     bad = json.loads(C.manifest_path(cache, "albu_v1").read_text())
     bad["labels_sha256"] = "cd" * 32

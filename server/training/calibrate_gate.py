@@ -5,7 +5,7 @@ including the clips that model was trained on, and picked the threshold from
 those in-sample scores. A model is most confident on its own training data,
 so that threshold was fitted to an optimistic picture of the model and decides
 when you get emailed. It now reads models/cv_oof.npz from training/crossval.py:
-the gru arm's probabilities for each clip from folds that never trained on it,
+the shipped arm's probabilities for each clip from folds that never trained on it,
 averaged over repeats (every repeat's prediction for a clip is out-of-fold, so
 the average is too).
 
@@ -23,7 +23,7 @@ motion floor, so real-world firing is strictly rarer than the recall column.
 Read the numbers as an upper bound and a policy comparison, not a forecast.
 
 Usage (from server/, runtime venv):
-    .venv/bin/python -m training.calibrate_gate [--oof models/cv_oof.npz] [--arm gru]
+    .venv/bin/python -m training.calibrate_gate [--oof models/cv_oof.npz] [--arm static_logreg@crop]
 """
 import argparse
 import sys
@@ -34,6 +34,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from shared.labels import LABELS, RESTING_INDICES, interest_score
+from training.cache import SHIPPED_ARM
 from training.metrics import check_degenerate
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
@@ -45,7 +46,7 @@ RESTING_IDX = sorted(RESTING_INDICES)
 THRESHOLDS = (10, 20, 25, 30, 40, 50, 60, 70, 80)
 
 
-def load_oof(path: Path, arm: str = "gru") -> tuple[np.ndarray, np.ndarray]:
+def load_oof(path: Path, arm: str) -> tuple[np.ndarray, np.ndarray]:
     """[clips, classes] out-of-fold probabilities (mean over repeats) and y."""
     if not Path(path).is_file():
         raise SystemExit(
@@ -85,7 +86,7 @@ def report(name: str, score: np.ndarray, interesting: np.ndarray, resting: np.nd
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--oof", type=Path, default=OOF_PATH, help="crossval.py's cv_oof.npz")
-    parser.add_argument("--arm", default="gru", help="which crossval arm's probabilities to use")
+    parser.add_argument("--arm", default=SHIPPED_ARM, help="which crossval arm's probabilities to use")
     args = parser.parse_args()
 
     P, y = load_oof(args.oof, args.arm)

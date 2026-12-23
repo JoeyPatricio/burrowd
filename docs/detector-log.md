@@ -52,14 +52,32 @@ repeats, using `tray.onnx`, the detector on the Pi.
 | Logistic regression, live crop | 0.489 | 0.70 | 0.72 | 0.48 | 0.32 | 0.27 | 0.45 |
 
 - The GRU scored 0.021 below logistic regression on the crop (interval -0.053
-  to 0.010), so a crop GRU would fail promotion gate G6 on these labels.
+  to 0.010), so the pipeline now ships logistic regression. Gate G6 asks every
+  model to beat it on full frames, and a GRU to beat it on the same view too.
 - The laptop's `server/models/rabbit.onnx` was an older detector than the one
   on the Pi. Pass `--detector ../notes/detector/tray.onnx` or copy it over
   before extracting crops.
 - The C++ port in `agent/src/crop.cpp` gave the same boxes, squares and crop
   pixels as Python on 216 saved frames from 24 clips, on x86. On the Pi, boxes
   differed by less than 0.0001 px and the squares and pixels were identical.
-  The agent doesn't use it yet.
+  The agent uses it once a crop model is promoted.
+
+### Int8 against fp32 on the Pi
+
+A crop candidate trained on all 263 clips passed every promotion gate except
+G4, the int8 loss. These scores are on its own training clips, so only the gap
+between the rows means anything.
+
+| Backbone | Machine | Macro-F1 | Time per frame |
+| --- | --- | ---: | ---: |
+| fp32 | Pi 5 | 1.000 | 14.3 ms |
+| int8 | Pi 5 | 0.803 | 5.5 ms |
+| int8 | i7-8750H laptop | 0.594 | 3.7 ms |
+
+- On the Pi, int8 and fp32 picked the same behavior for 81% of clips. The
+  laptop's CPU saturates int8 products, so G4 looks worse there than on the Pi.
+- fp32 costs 9 ms more per frame, out of a 1 s budget.
+- Nothing was promoted or copied to the live service.
 
 ### Pi load at 1 FPS
 

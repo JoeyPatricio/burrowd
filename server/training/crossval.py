@@ -46,14 +46,14 @@ corrected resampled t-test (Nadeau and Bengio 2003; Bouckaert and Frank
 Wilcoxon signed-rank on the same differences is reported alongside as a
 secondary, uncorrected check.
 
-Extra gru arms (Phases 4 and 5). --aug-policies and --views add one gru arm
+Extra arms. --aug-policies and --views add one gru and one static_logreg arm
 per further cache, fitted on the identical folds with the identical fit seeds:
-`gru@<policy>` (training/augment.py) and `gru@crop` (training/crop.py). The
-only difference from `gru` is the cache it reads, so each gets the corrected
-paired test against gru. result["arm_cache"] binds every arm to the exact
-(aug_policy, view) it was fitted on. The primary view is always full: the
-runtime feeds full frames, so a crop arm is a measurement, not a deployable
-model.
+`gru@<policy>` (training/augment.py) and `static_logreg@crop`
+(training/crop.py), for example. The only difference from the arm before the
+"@" is the cache it reads, so result["paired_extra"] holds the corrected paired
+test against that arm. result["arm_cache"] binds every arm to the exact
+(aug_policy, view) it was fitted on. The primary view is always full, the
+baseline a crop arm has to beat (evaluate.py, G6).
 
 Outputs (in --out-dir, default models/):
     cv_result.json      config, per-arm metrics, selections, per-fold numbers,
@@ -104,7 +104,7 @@ from training.metrics import (
     grouped_macro_f1_interval,
     wilson_interval,
 )
-from training.model import MeanStdClassifier
+from training.model import HEADS, MeanStdClassifier
 from training.splits import group_key, make_folds
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
@@ -157,16 +157,22 @@ def fit_majority(train_entries, eval_entries, **_) -> dict:
     return {"probs": probs}
 
 
-def fit_logreg(train_entries, eval_entries, *, C: float, seed: int, **_) -> dict:
-    x_tr, y_tr = static_features(train_entries)
-    x_ev, y_ev = static_features(eval_entries)
-    x_tr, x_ev = scale(x_tr, x_ev)
+def logreg_model(train_entries, *, C: float, seed: int) -> tuple[LogisticRegression, np.ndarray, np.ndarray]:
+    """The fitted model and the feature mean and std it was standardized with."""
+    x, y = static_features(train_entries)
+    mean, std = x.mean(axis=0), x.std(axis=0) + 1e-6
     weights = class_weights(train_entries).numpy()
     model = LogisticRegression(C=C, max_iter=2000, random_state=seed,
                                class_weight={k: float(w) for k, w in enumerate(weights)})
-    model.fit(x_tr, y_tr)
+    model.fit((x - mean) / std, y)
+    return model, mean, std
+
+
+def fit_logreg(train_entries, eval_entries, *, C: float, seed: int, **_) -> dict:
+    model, mean, std = logreg_model(train_entries, C=C, seed=seed)
+    x_ev, y_ev = static_features(eval_entries)
     probs = np.zeros((len(x_ev), len(LABELS)))
-    probs[:, model.classes_] = model.predict_proba(x_ev)
+    probs[:, model.classes_] = model.predict_proba((x_ev - mean) / std)
     return {"probs": probs, "val_loss": log_loss(probs, y_ev)}
 
 
@@ -399,12 +405,8 @@ def crossval(*, cache_dir: Path = DEFAULT_CACHE_DIR, out_dir: Path = MODELS_DIR,
     sees every fit) needs the fits in this process, so it forces jobs=1.
 
     `aug_policies` and `views`: the first of each is primary and every arm in
-    `arms` runs on that cache under the usual names, so evaluate.py, train.py
-    and calibrate_gate.py see the same "gru" they always did. Each further
-    policy adds `gru@<policy>` (primary view), each further view `gru@<view>`
-    (primary policy); see the module docstring. Only gru gets extra arms: it
-    is the shipping model, and the question is whether the cache change helps
-    it.
+    `arms` runs on that cache under the usual names. The deployable arms, gru
+    and static_logreg, also run on each further cache; see the module docstring.
     """
     started = time.time()
     jobs = 1 if on_fit is not None else max(1, jobs)
@@ -413,22 +415,21 @@ def crossval(*, cache_dir: Path = DEFAULT_CACHE_DIR, out_dir: Path = MODELS_DIR,
     view_list = list(dict.fromkeys(views or [FULL_VIEW]))
     if view_list[0] != FULL_VIEW:
         raise SystemExit(
-            f"The primary view must be {FULL_VIEW!r} (got {view_list[0]!r}). The agent feeds full "
-            f"frames, so a head trained on crops would be scored on inputs it never sees at "
-            f"runtime. Pass --views full crop to measure crop as the paired gru@crop arm."
+            f"The primary view must be {FULL_VIEW!r} (got {view_list[0]!r}), the baseline crop arms "
+            f"are compared with. Pass --views full crop."
         )
     manifest = load_manifest(cache_dir, policies[0])
     # (arm name, aug policy, view) for every arm, extras after the primary ones.
     cache_of = {arm: (policies[0], FULL_VIEW) for arm in arms}
-    extras = []
-    if "gru" in arms:
-        extras = ([(f"gru@{pol}", pol, FULL_VIEW) for pol in policies[1:]]
-                  + [(f"gru@{v}", policies[0], v) for v in view_list[1:]])
-    extra_manifests = {}
-    for name, pol, v in extras:
-        extra_manifests[name] = load_manifest(cache_dir, pol, v)
-        check_caches_comparable(manifest, extra_manifests[name], "gru", name)
-        cache_of[name] = (pol, v)
+    extra_caches = ([(pol, pol, FULL_VIEW) for pol in policies[1:]]
+                    + [(v, policies[0], v) for v in view_list[1:]])
+    extras = []  # (arm name, the arm it is paired with, manifest)
+    for suffix, pol, v in extra_caches:
+        extra = load_manifest(cache_dir, pol, v)
+        check_caches_comparable(manifest, extra, "the primary cache", suffix)
+        for arm in (a for a in arms if a in HEADS):
+            extras.append((f"{arm}@{suffix}", arm, extra))
+            cache_of[f"{arm}@{suffix}"] = (pol, v)
     clips = manifest["clips"]
     filenames = [c["filename"] for c in clips]
     labels = [c["label"] for c in clips]
@@ -440,8 +441,8 @@ def crossval(*, cache_dir: Path = DEFAULT_CACHE_DIR, out_dir: Path = MODELS_DIR,
     patience = 5 if quick else T.PATIENCE
     y_all = np.array([LABELS.index(lab) for lab in labels])
 
-    # (result name, fitter arm, manifest). Extra arms reuse gru's fitter.
-    plan = [(arm, arm, manifest) for arm in arms] + [(n, "gru", m) for n, m in extra_manifests.items()]
+    # (result name, fitter arm, manifest)
+    plan = [(arm, arm, manifest) for arm in arms] + extras
 
     results, oof_arrays, per_fold = {}, {}, {}
     for name, arm, arm_manifest in plan:
@@ -486,15 +487,9 @@ def crossval(*, cache_dir: Path = DEFAULT_CACHE_DIR, out_dir: Path = MODELS_DIR,
     a, b = PRIMARY_COMPARISON
     if a in results and b in results:
         result["paired"] = paired_comparison(per_fold, a, b, len(clips), n_splits)
-    for key, dim in (("paired_aug_policy", 0), ("paired_view", 1)):
-        primary = (policies[0], FULL_VIEW)[dim]
-        pairs = {cache_of[n][dim]: paired_comparison(per_fold, n, "gru", len(clips), n_splits)
-                 for n in extra_manifests if cache_of[n][dim] != primary}
-        if pairs:
-            result[key] = pairs
-    if extra_manifests:
-        result["extra_arm_status"] = ("UNEVALUATED until a crossval run on the recoded v2 labels; see "
-                                      "training/augment.py and training/crop.py")
+    if extras:
+        result["paired_extra"] = {name: paired_comparison(per_fold, name, arm, len(clips), n_splits)
+                                  for name, arm, _ in extras}
     result["runtime_seconds"] = round(time.time() - started, 1)
 
     out_dir = Path(out_dir)
@@ -517,8 +512,8 @@ def crossval(*, cache_dir: Path = DEFAULT_CACHE_DIR, out_dir: Path = MODELS_DIR,
     def p_text(test: dict) -> str:
         return "not estimable" if test["p_two_sided"] is None else f"{test['p_two_sided']:.3f}"
 
-    for which, pc in {**result.get("paired_aug_policy", {}), **result.get("paired_view", {})}.items():
-        print(f"\ngru@{which} - gru: mean macro-F1 difference {pc['mean_difference']:+.3f}, "
+    for name, pc in result.get("paired_extra", {}).items():
+        print(f"\n{name} - {pc['b']}: mean macro-F1 difference {pc['mean_difference']:+.3f}, "
               f"corrected resampled t p={p_text(pc['corrected_resampled_t'])}")
     if "paired" in result:
         p = result["paired"]
@@ -542,10 +537,10 @@ def main() -> None:
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--out-dir", type=Path, default=MODELS_DIR)
     parser.add_argument("--aug-policies", nargs="+", default=None, metavar="POLICY",
-                        help="first is primary (all arms); each further policy adds a paired "
-                             "gru@<policy> arm. Build each with extract_frames --aug-policy.")
+                        help="first is primary (all arms); each further policy adds paired "
+                             "gru@<policy> and static_logreg@<policy> arms. Build each with extract_frames --aug-policy.")
     parser.add_argument("--views", nargs="+", choices=VIEWS, default=None, metavar="VIEW",
-                        help="first must be full; crop adds a paired gru@crop arm. Build it with "
+                        help="first must be full; crop adds paired gru@crop and static_logreg@crop arms. Build it with "
                              "extract_frames --view crop.")
     args = parser.parse_args()
     crossval(cache_dir=args.cache_dir, out_dir=args.out_dir, repeats=args.repeats,

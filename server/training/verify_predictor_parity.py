@@ -34,7 +34,7 @@ from inference.predictor import Predictor
 from inference.temporal_head import TemporalHead
 from shared.frames import normalize
 from shared.labels import LABELS
-from training.cache import DEFAULT_CACHE_DIR, LEGACY_POLICY, load_manifest
+from training.cache import DEFAULT_CACHE_DIR, FULL_VIEW, LEGACY_POLICY, load_manifest
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 TOLERANCE = 1e-5
@@ -56,7 +56,8 @@ def main():
     if promoted is None:
         raise SystemExit("No promoted model metadata. Run training.promote before verifying deployment.")
     deployed = promoted["manifest"]
-    manifest = load_manifest(args.cache_dir, deployed.get("aug_policy", LEGACY_POLICY))
+    manifest = load_manifest(args.cache_dir, deployed.get("aug_policy", LEGACY_POLICY),
+                             deployed.get("view", FULL_VIEW))
     window = deployed["window"]
     if not manifest["clips"] or str(window) not in {str(w) for w in manifest["eval_windows"]}:
         raise SystemExit("Cache needs nonempty eval samples for the promoted window. Rebuild the cache.")

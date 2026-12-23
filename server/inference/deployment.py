@@ -12,8 +12,8 @@ def read_promoted(models_dir: Path) -> dict | None:
     manifest = record["manifest"]
     if manifest.get("labels") != LABELS:
         raise ValueError("Promoted model vocabulary differs from the current ethogram. Retrain before use.")
-    if manifest.get("view", "full") != "full":
-        raise ValueError("The promoted crop model needs ROI preprocessing that the agent does not implement.")
+    if manifest.get("view", "full") not in ("full", "crop"):
+        raise ValueError(f"Promoted model has an unknown view {manifest['view']!r}.")
     window = manifest.get("window")
     if type(window) is not int or window <= 0:
         raise ValueError("Promoted model must record a positive integer window.")

@@ -9,11 +9,12 @@ git SHA, labels, ethogram version); training/promote.py is the only thing that
 moves a candidate into models/, and it refuses unless the gate passed.
 
 Usage (from server/, training venv):
-    .venv-train/bin/python -m training.export_onnx [--out DIR]
+    .venv-train/bin/python -m training.export_onnx [--out DIR] [--detector PATH]
 """
 import argparse
 import json
 import random
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -27,9 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from shared.frames import extract_frames, normalize
 from shared.labels import ETHOGRAM_VERSION, LABELS
-from training.artifacts import MANIFEST_NAME, artifacts_in, sha256_file
+from training import crop
+from training.artifacts import DETECTOR_NAME, MANIFEST_NAME, artifacts_in, sha256_file
 from training.extract_frames import load_labeled_clips
-from training.model import EMBEDDING_DIM, TemporalHead, build_backbone
+from training.model import EMBEDDING_DIM, build_backbone, load_head
 
 ROOT = Path(__file__).resolve().parent.parent.parent  # burrowd/
 RECORDINGS_DIR = ROOT / "data" / "recordings"
@@ -60,15 +62,8 @@ def export_backbone(window: int) -> None:
     print(f"Exported {BACKBONE_FP32}")
 
 
-def export_head(window: int) -> None:
-    head = TemporalHead()
-    # Deliberately strict. After an ethogram change the checkpoint on disk has
-    # the old class count and this raises a size mismatch naming both shapes.
-    # strict=False would "succeed" by silently leaving the final layer at its
-    # random init, exporting a model that predicts noise with full confidence.
-    # Failing here is the correct outcome until a retrain lands.
-    head.load_state_dict(torch.load(HEAD_STATE_PATH, weights_only=True))
-    head.eval()
+def export_head(window: int, arm: str) -> None:
+    head = load_head(HEAD_STATE_PATH, arm)
     dummy = torch.randn(1, window, EMBEDDING_DIM)
     # dynamo=False pins the legacy TorchScript exporter. torch 2.14 defaults
     # to dynamo=True, which on this model does two unwanted things: it rejects
@@ -88,7 +83,8 @@ def export_head(window: int) -> None:
     print(f"Exported {HEAD_ONNX}")
 
 
-def pick_calibration_frames(seed: int = 0) -> list[np.ndarray]:
+def pick_calibration_frames(detector: crop.RabbitDetector | None = None, seed: int = 0) -> list[np.ndarray]:
+    """Frames as the backbone will see them: cropped if `detector` is given."""
     # The same clips the cache trains on: no out_of_view, no outside footage.
     filenames = [fn for fn, _ in load_labeled_clips(LABELS_JSON)]
     if not filenames:
@@ -101,7 +97,10 @@ def pick_calibration_frames(seed: int = 0) -> list[np.ndarray]:
     for fn in filenames[:CALIBRATION_CLIPS]:
         path = RECORDINGS_DIR / fn
         try:
-            clip_frames = extract_frames(str(path), n=CALIBRATION_FRAMES_PER_CLIP)
+            if detector:
+                clip_frames, _ = crop.cropped_sample(str(path), CALIBRATION_FRAMES_PER_CLIP, detector)
+            else:
+                clip_frames = extract_frames(str(path), n=CALIBRATION_FRAMES_PER_CLIP)
         except ValueError:
             continue
         frames.extend(clip_frames)
@@ -120,8 +119,8 @@ class BackboneCalibrationReader(CalibrationDataReader):
         return {"pixel_values": item}
 
 
-def quantize_backbone() -> None:
-    frames = pick_calibration_frames()
+def quantize_backbone(detector: crop.RabbitDetector | None = None) -> None:
+    frames = pick_calibration_frames(detector)
     reader = BackboneCalibrationReader(frames)
     quantize_static(
         model_input=str(BACKBONE_FP32),
@@ -155,8 +154,6 @@ def git_sha() -> str | None:
 
 
 def validate_train_result(result: dict) -> None:
-    if result.get("view", "full") != "full":
-        raise SystemExit("Crop is an offline CV arm. The agent has no matching ROI preprocessing.")
     if result.get("mode") != "all-clips" or not result.get("cv_run_id"):
         raise SystemExit("Export requires a CV-selected all-clips head. Run training.train --all-clips first.")
     if any(key not in result for key in ("cv_arm", "aug_policy", "view", "labels_sha256", "frame_seconds")):
@@ -165,6 +162,17 @@ def validate_train_result(result: dict) -> None:
         raise SystemExit("The head uses a different ethogram. Recode and retrain before export.")
     if result.get("labels_sha256") != sha256_file(LABELS_JSON):
         raise SystemExit("Labels changed after training. Rebuild the cache, cross-validate and retrain before export.")
+
+
+def install_detector(out: Path, detector: Path, train_result: dict) -> crop.RabbitDetector | None:
+    """Ship the detector a crop head was trained behind with it. None for full frames."""
+    (out / DETECTOR_NAME).unlink(missing_ok=True)
+    if train_result["view"] != "crop":
+        return None
+    if sha256_file(detector) != train_result["crop_params"]["detector_sha256"]:
+        raise SystemExit(f"{detector} is not the detector the crop cache was made with. Pass that one as --detector.")
+    shutil.copy2(detector, out / DETECTOR_NAME)
+    return crop.RabbitDetector(detector)
 
 
 def write_manifest(out: Path, window: int | None = None, train_result: dict | None = None) -> dict:
@@ -180,6 +188,7 @@ def write_manifest(out: Path, window: int | None = None, train_result: dict | No
         manifest.update({key: train_result[key] for key in (
             "cv_arm", "cv_run_id", "labels_sha256", "aug_policy", "view", "frame_seconds",
         )})
+        manifest["crop_params"] = train_result.get("crop_params")
     (out / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
@@ -188,6 +197,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=CANDIDATE_DIR,
                         help="candidate directory (default models/candidate/)")
+    parser.add_argument("--detector", type=Path, default=crop.DETECTOR,
+                        help="rabbit detector the crop cache was made with, for a crop arm")
     args = parser.parse_args()
 
     out = args.out.resolve()
@@ -202,9 +213,10 @@ def main():
     # applying to this one.
     (out / "gate_result.json").unlink(missing_ok=True)
     set_output_dir(out)
+    detector = install_detector(out, args.detector, train_result)
     export_backbone(window)
-    export_head(window)
-    quantize_backbone()
+    export_head(window, train_result["cv_arm"])
+    quantize_backbone(detector)
     manifest = write_manifest(out, window, train_result)
     print(f"\nDone. Candidate in {out} ({len(manifest['artifacts'])} artifacts hashed).")
     print("Nothing is deployed yet: run training.evaluate, then training.promote.")

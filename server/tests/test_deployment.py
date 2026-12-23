@@ -70,7 +70,7 @@ def exercise_model_bundle(root):
 def exercise(root):
     check("absent promotion has no deployment record", read_promoted(root) is None)
     record = {"manifest": {"labels": LABELS, "window": 12, "view": "full", "cv_arm": "gru@albu_v1"},
-              "gate_result": {"cv": {"gru_macro_f1": 0.61}}}
+              "gate_result": {"cv": {"macro_f1": 0.61}}}
     (root / "promoted.json").write_text(json.dumps(record))
     (root / "head.onnx").touch()
     (root / "backbone_int8.onnx").touch()
@@ -85,7 +85,7 @@ def exercise(root):
     (root / "promoted.json").unlink()
     with patch.object(model, "MODELS_ONNX_DIR", root):
         check("panel reports no promoted model", model._read_deployed_model() == {"exists": False})
-    for name, changed in (("crop", {"view": "crop"}), ("stale vocabulary", {"labels": ["normal"]}),
+    for name, changed in (("an unknown view", {"view": "zoom"}), ("stale vocabulary", {"labels": ["normal"]}),
                           ("zero window", {"window": 0})):
         bad = {**record, "manifest": {**record["manifest"], **changed}}
         (root / "promoted.json").write_text(json.dumps(bad))
@@ -122,7 +122,7 @@ def exercise_benchmark(root):
         check_no_cache = shapes["head"] == (1, 12, 1280)
         rejected = []
         for manifest in (None, {**record["manifest"], "labels": ["normal"]},
-                         {**record["manifest"], "view": "crop"},
+                         {**record["manifest"], "view": "zoom"},
                          {**record["manifest"], "window": 0}):
             if manifest is None:
                 promotion.unlink()

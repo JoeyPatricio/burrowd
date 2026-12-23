@@ -1,6 +1,6 @@
-"""Frozen backbone, temporal head, and static classifier for cross-validation.
+"""Frozen backbone, the two deployable heads, and an MLP for cross-validation.
 
-The backbone and temporal head export as separate ONNX graphs so the agent
+The backbone and head export as separate ONNX graphs so the agent
 can embed each frame once and run the smaller head per step.
 """
 import sys
@@ -75,6 +75,36 @@ class TemporalHead(nn.Module):
         h = h_n[-1]                   # [B, hidden_dim]
         h = self.dropout(h)
         return self.fc(h)             # [B, num_classes]
+
+
+class LogisticHead(nn.Module):
+    """crossval's static_logreg arm as a module: standardized mean||std of the
+    window into a linear layer. Same input and output as TemporalHead."""
+
+    def __init__(self, input_dim: int = EMBEDDING_DIM, num_classes: int = NUM_CLASSES):
+        super().__init__()
+        self.register_buffer("mean", torch.zeros(2 * input_dim))
+        self.register_buffer("std", torch.ones(2 * input_dim))
+        self.fc = nn.Linear(2 * input_dim, num_classes)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        mean = x.mean(dim=1)
+        std = (x - mean.unsqueeze(1)).square().mean(dim=1).sqrt()
+        return self.fc((torch.cat([mean, std], dim=1) - self.mean) / self.std)
+
+
+# Deployable crossval arms, by the name before any "@<policy>" or "@<view>".
+HEADS = {"gru": TemporalHead, "static_logreg": LogisticHead}
+
+
+def load_head(state_path: Path, arm: str) -> nn.Module:
+    """Strict on purpose. After an ethogram change the checkpoint has the old
+    class count and this raises. strict=False would leave the final layer at
+    its random init and export a model that predicts noise."""
+    head = HEADS[arm.split("@")[0]]()
+    head.load_state_dict(torch.load(state_path, weights_only=True))
+    head.eval()
+    return head
 
 
 class MeanStdClassifier(nn.Module):

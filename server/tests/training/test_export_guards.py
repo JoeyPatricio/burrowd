@@ -40,7 +40,7 @@ from shared.labels import ALL_CODES, CODING_ONLY, LABELS
 from tests.checks import check, finish
 from training import export_onnx
 from training.artifacts import sha256_file
-from training.model import EMBEDDING_DIM, NUM_CLASSES, TemporalHead
+from training.model import EMBEDDING_DIM, HEADS, NUM_CLASSES, TemporalHead
 
 
 def _onnx_shape(value_info) -> list:
@@ -49,8 +49,12 @@ def _onnx_shape(value_info) -> list:
 
 def test_head_exports_with_dynamic_batch_axis() -> None:
     """0.1: head.onnx must keep batch and window dynamic."""
-    head = TemporalHead()
-    head.eval()
+    for arm in HEADS:
+        _check_dynamic_batch_axis(arm)
+
+
+def _check_dynamic_batch_axis(arm: str) -> None:
+    head = HEADS[arm]()
     out = Path(tempfile.mkdtemp()) / "head.onnx"
     export_onnx.HEAD_ONNX, real = out, export_onnx.HEAD_ONNX
     try:
@@ -59,7 +63,7 @@ def test_head_exports_with_dynamic_batch_axis() -> None:
         torch.save(head.state_dict(), state := Path(tempfile.mkdtemp()) / "head_state.pt")
         export_onnx.HEAD_STATE_PATH, real_state = state, export_onnx.HEAD_STATE_PATH
         try:
-            export_onnx.export_head(window=8)
+            export_onnx.export_head(window=8, arm=arm)
         finally:
             export_onnx.HEAD_STATE_PATH = real_state
     finally:
@@ -68,11 +72,11 @@ def test_head_exports_with_dynamic_batch_axis() -> None:
     model = onnx.load(str(out))
     got_in = _onnx_shape(model.graph.input[0])
     got_out = _onnx_shape(model.graph.output[0])
-    check("0.1 embeddings input keeps batch and window dynamic",
+    check(f"0.1 {arm} embeddings input keeps batch and window dynamic",
           got_in == ["batch", "window", EMBEDDING_DIM], f"got {got_in}")
-    check("0.1 logits output has a dynamic batch axis",
+    check(f"0.1 {arm} logits output has a dynamic batch axis",
           got_out[0] == "batch", f"got {got_out}")
-    check("0.1 logits width matches the ethogram",
+    check(f"0.1 {arm} logits width matches the ethogram",
           got_out[-1] == len(LABELS), f"got {got_out[-1]}, ethogram has {len(LABELS)}")
 
 
@@ -84,7 +88,7 @@ def test_head_export_rejects_a_stale_checkpoint() -> None:
 
     export_onnx.HEAD_STATE_PATH, real = state, export_onnx.HEAD_STATE_PATH
     try:
-        export_onnx.export_head(window=8)
+        export_onnx.export_head(window=8, arm="gru")
         check("0.2 a stale checkpoint raises instead of exporting", False,
               "export_head accepted a head with the wrong class count")
     except RuntimeError as err:
@@ -165,8 +169,8 @@ def test_class_count_is_derived_from_the_ethogram() -> None:
           f"ALL_CODES={ALL_CODES} LABELS={LABELS}")
 
 
-def test_export_requires_matching_full_view_training() -> None:
-    """Export cannot install an offline crop arm or a head predating current labels."""
+def test_export_requires_matching_training() -> None:
+    """Export cannot use a head predating current labels, or another detector than the crop's."""
     with tempfile.TemporaryDirectory(prefix="bunnyexport-") as tmp:
         labels = Path(tmp) / "labels.json"
         labels.write_text(json.dumps({"a.webm": LABELS[0]}))
@@ -175,9 +179,8 @@ def test_export_requires_matching_full_view_training() -> None:
                   "ethogram_version": export_onnx.ETHOGRAM_VERSION}
         with patch.object(export_onnx, "LABELS_JSON", labels):
             export_onnx.validate_train_result(result)
-            check("full-view CV-selected training is exportable", True)
+            check("CV-selected training is exportable", True)
             for name, changed in (
-                ("crop", {"view": "crop"}),
                 ("legacy selection", {"mode": "legacy-split"}),
                 ("changed labels", {"labels_sha256": "0" * 64}),
                 ("old ethogram", {"ethogram_version": "1.0"}),
@@ -187,6 +190,15 @@ def test_export_requires_matching_full_view_training() -> None:
                     check(f"export refuses {name}", False)
                 except SystemExit:
                     check(f"export refuses {name}", True)
+        detector = Path(tmp) / "other.onnx"
+        detector.write_bytes(b"another detector")
+        try:
+            export_onnx.install_detector(Path(tmp), detector, {
+                "view": "crop", "crop_params": {"detector_sha256": "0" * 64}})
+            check("export refuses a detector the crop cache did not use", False)
+        except SystemExit as err:
+            check("export refuses a detector the crop cache did not use", "--detector" in str(err))
+        detector.unlink()
         manifest = export_onnx.write_manifest(Path(tmp), 8, result)
         check("candidate records the measured arm and view",
               manifest["cv_arm"] == "gru@albu_v1" and manifest["view"] == "full")
@@ -217,7 +229,7 @@ def main() -> None:
         test_calibration_skips_non_model_classes,
         test_calibration_fails_loudly_with_nothing_to_calibrate_on,
         test_class_count_is_derived_from_the_ethogram,
-        test_export_requires_matching_full_view_training,
+        test_export_requires_matching_training,
         test_export_cannot_write_live_models,
     )
     for fn in tests:

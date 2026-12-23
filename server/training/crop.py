@@ -10,9 +10,8 @@ RabbitCrop turns its boxes into one square per frame:
   - Hold the square through missed detections. After HISTORY misses in a row,
     or before the first detection, use the full frame.
 
-It only looks at past frames, so the agent can run the same rule live. The agent
-doesn't yet, so crop heads can't be exported. crossval.py runs crop as the
-paired `gru@crop` arm.
+It only looks at past frames, so the agent runs the same rule live
+(agent/src/crop.cpp). Change both together.
 """
 import hashlib
 from collections import deque

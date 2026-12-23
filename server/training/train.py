@@ -14,16 +14,13 @@ train_result.json carries what export_onnx.py needs (window) plus a pointer to
 cv_result.json, and deliberately no accuracy field, so a selection score can
 no longer be quoted as a result by reading the wrong file.
 
---arm picks which crossval gru arm the CV modes take their config and cache
-from: "gru" (the run's primary aug policy, the default) or a paired
-"gru@<policy>" arm such as gru@albu_v1. Augmentation only changes training
-variants, so the runtime's full-frame input is unchanged and any such arm can
-be deployed. A crop-view arm (gru@crop) is refused: the agent feeds full
-frames, so a head trained on crops would run on inputs it never saw.
+--arm picks the crossval arm the CV modes take their config and cache from:
+"gru" or "static_logreg", alone for the run's primary cache or with
+"@<policy>" or "@crop" for a paired one. The default is static_logreg@crop.
 train_result.json records the arm, its aug policy and view, and the CV run.
 
 Usage (from server/, using the training venv):
-    .venv-train/bin/python -m training.train --all-clips [--seed N] [--arm gru@albu_v1]
+    .venv-train/bin/python -m training.train --all-clips [--seed N] [--arm gru@crop]
     .venv-train/bin/python -m training.train --fold 0:3
 """
 import argparse
@@ -44,13 +41,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shared.labels import LABELS
 from training.cache import (
     DEFAULT_CACHE_DIR,
-    FULL_VIEW,
+    SHIPPED_ARM,
     load_manifest,
     split_entries,
 )
 from training.dataset import class_weights
 from training.metrics import confusion_matrix, per_class_report
-from training.model import TemporalHead
+from training.model import HEADS, LogisticHead, TemporalHead
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
@@ -248,6 +245,22 @@ def fit_head(train_entries: list[dict], val_entries: list[dict] | None = None, *
             "class_weights": weights}
 
 
+def fit_arm(arm: str, entries: list[dict], config: dict, seed: int) -> nn.Module:
+    """The deployable head for `arm`, fitted on every entry given."""
+    if arm.split("@")[0] == "gru":
+        return fit_head(entries, None, lr=config["lr"], seed=seed, epochs=config["epochs"])["head"]
+    from training.crossval import logreg_model  # crossval imports this module
+
+    model, mean, std = logreg_model(entries, C=config["C"], seed=seed)
+    if len(model.classes_) != len(LABELS):
+        raise SystemExit(f"Only {len(model.classes_)} of {len(LABELS)} classes have training clips.")
+    head = LogisticHead()
+    head.load_state_dict({k: torch.from_numpy(v).float() for k, v in (
+        ("mean", mean), ("std", std), ("fc.weight", model.coef_), ("fc.bias", model.intercept_))})
+    head.eval()
+    return head
+
+
 def load_cv_arm(cache_dir: Path, out_dir: Path, arm: str) -> tuple[dict, dict, dict]:
     """cv_result.json, the {aug_policy, view} cache that `arm` was fitted on,
     and that cache's manifest, checked to hold the labels CV ran on."""
@@ -258,17 +271,10 @@ def load_cv_arm(cache_dir: Path, out_dir: Path, arm: str) -> tuple[dict, dict, d
     caches = cv.get("arm_cache")
     if caches is None:
         raise SystemExit(f"{path} predates per-arm cache records (arm_cache). Re-run crossval.py.")
-    gru_arms = sorted(a for a in caches if a.split("@")[0] == "gru")
-    if arm not in gru_arms:
-        raise SystemExit(f"{path} has no arm {arm!r}; its gru arms are {gru_arms}.")
+    deployable = sorted(a for a in caches if a.split("@")[0] in HEADS)
+    if arm not in deployable:
+        raise SystemExit(f"{path} has no arm {arm!r}; its deployable arms are {deployable}.")
     cache = caches[arm]
-    if cache["view"] != FULL_VIEW:
-        raise SystemExit(
-            f"{arm} was fitted on the {cache['view']!r} view. The agent feeds full frames and has no "
-            f"matching ROI preprocessing, so this head cannot be trained for deployment or exported. "
-            f"Deploy a full-view arm (one of {[a for a in gru_arms if caches[a]['view'] == FULL_VIEW]}); "
-            f"crop stays a crossval measurement until the runtime crops identically."
-        )
     manifest = load_manifest(cache_dir, cache["aug_policy"], cache["view"])
     if cv.get("labels_sha256") != manifest.get("labels_sha256"):
         raise SystemExit(
@@ -282,9 +288,9 @@ def load_cv_arm(cache_dir: Path, out_dir: Path, arm: str) -> tuple[dict, dict, d
 def aggregate_selection(selections: list[dict], default_window: int) -> dict:
     """One config from the per-outer-fold selections, for the all-clips fit.
 
-    window and lr: the most common choice across outer folds (ties go to the
-    cache's default window, then the smaller value, so the result is stable).
-    epochs: the median of the selected epoch counts, rounded. The median, not
+    window and lr or C: the most common choice across outer folds (ties go to
+    the cache's default window, then the smaller value, so the result is stable).
+    epochs, for the GRU: the median of the selected epoch counts, rounded. The median, not
     the mean, because one fold that early-stopped late should not drag every
     other fold's choice along with it. How much the folds disagree is reported
     in cv_result.json and is itself a result.
@@ -295,30 +301,30 @@ def aggregate_selection(selections: list[dict], default_window: int) -> dict:
         tied = sorted(v for v, c in counts.items() if c == top)
         return prefer if prefer in tied else tied[0]
 
-    return {
-        "window": int(mode([s["window"] for s in selections], prefer=default_window)),
-        "lr": float(mode([s["lr"] for s in selections])),
-        "epochs": int(round(float(np.median([s["epochs"] for s in selections])))),
-    }
+    config = {"window": int(mode([s["window"] for s in selections], prefer=default_window))}
+    for key in ("lr", "C"):
+        if key in selections[0]:
+            config[key] = float(mode([s[key] for s in selections]))
+    if "epochs" in selections[0]:
+        config["epochs"] = int(round(float(np.median([s["epochs"] for s in selections]))))
+    return config
 
 
-def train_all_clips(cache_dir: Path, out_dir: Path, seed: int = SEED, arm: str = "gru") -> dict:
+def train_all_clips(cache_dir: Path, out_dir: Path, seed: int = SEED, *, arm: str) -> dict:
     cv, cache, manifest = load_cv_arm(cache_dir, out_dir, arm)
     config = aggregate_selection(cv["arms"][arm]["selections"], manifest["window"])
     every = list(range(len(manifest["clips"])))
     entries, _ = split_entries(manifest, every, [], window=config["window"], cache_dir=cache_dir)
     print(f"All-clips fit on {len(manifest['clips'])} clips with {arm}'s CV-selected config {config}")
-    fit = fit_head(entries, None, lr=config["lr"], seed=seed, epochs=config["epochs"])
+    head = fit_arm(arm, entries, config, seed)
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    torch.save(fit["head"].state_dict(), out_dir / "head_state.pt")
+    torch.save(head.state_dict(), out_dir / "head_state.pt")
     result = {
         "mode": "all-clips",
-        "window": config["window"],
+        **config,
         "frame_seconds": manifest["frame_seconds"],
-        "lr": config["lr"],
-        "epochs": config["epochs"],
         "seed": seed,
         "n_clips": len(manifest["clips"]),
         "labels_sha256": manifest["labels_sha256"],
@@ -329,16 +335,17 @@ def train_all_clips(cache_dir: Path, out_dir: Path, seed: int = SEED, arm: str =
         "aug_policy": cache["aug_policy"],
         "aug_policy_detail": manifest.get("aug_policy_detail"),
         "view": cache["view"],
+        "crop_params": manifest.get("crop_params"),
         "note": "No held-out data in this mode, so no accuracy is reported. Quote "
                 "cv_result.json's pooled out-of-fold estimate, never a number from here.",
     }
     (out_dir / "train_result.json").write_text(json.dumps(result, indent=2))
     print(f"Saved {out_dir / 'head_state.pt'} and train_result.json")
-    return {**result, "head": fit["head"], "emb_mean": fit["emb_mean"], "emb_std": fit["emb_std"]}
+    return {**result, "head": head}
 
 
 def train_fold(cache_dir: Path, out_dir: Path, repeat: int, outer: int, seed: int = SEED,
-               arm: str = "gru") -> dict:
+               *, arm: str) -> dict:
     from training.splits import make_folds
 
     cv, _, manifest = load_cv_arm(cache_dir, out_dir, arm)
@@ -352,8 +359,7 @@ def train_fold(cache_dir: Path, out_dir: Path, repeat: int, outer: int, seed: in
     sel = next(s for s in cv["arms"][arm]["selections"] if s["repeat"] == repeat and s["outer"] == outer)
     train_entries, eval_entries = split_entries(manifest, fold.train, fold.eval, window=sel["window"],
                                                 cache_dir=cache_dir)
-    fit = fit_head(train_entries, None, lr=sel["lr"], seed=seed, epochs=sel["epochs"])
-    acc, cm = evaluate_head(fit["head"], eval_entries)
+    acc, cm = evaluate_head(fit_arm(arm, train_entries, sel, seed), eval_entries)
     print(f"Fold {repeat}:{outer} of {arm} with {sel}: {len(eval_entries)} eval clips")
     print_report(cm)
     print("One fold of one repeat. Quote cv_result.json's pooled estimate, not this.")
@@ -380,8 +386,8 @@ def main():
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--out-dir", type=Path, default=MODELS_DIR,
                         help="where cv_result.json is read and head_state.pt/train_result.json written")
-    parser.add_argument("--arm", default="gru",
-                        help="crossval gru arm whose config and cache the CV modes use, e.g. gru@albu_v1")
+    parser.add_argument("--arm", default=SHIPPED_ARM,
+                        help="crossval arm whose config and cache the CV modes use (default %(default)s)")
     args = parser.parse_args()
 
     if args.all_clips:

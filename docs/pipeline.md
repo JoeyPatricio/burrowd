@@ -75,22 +75,23 @@ window spans 7 s and fits an 8 s clip. The exported model records the spacing
 and the agent runs at it. `AGENT_FRAME_SECONDS` only applies while no model is
 promoted. Shorter clips fall back to an even spread. Archive any cache built
 before schema 3, since its spacing varied with clip length. Re-runs reuse the
-frames. `albu_v1` and `crop` are experiments: compare them with
-`crossval --aug-policies` or `--views` and adopt only a winner.
+frames. `albu_v1` is an experiment: compare it with
+`crossval --aug-policies` and adopt it only if it wins.
 
 `crop` follows one rabbit with the detector in `models/rabbit.onnx`, or the one
 passed as `--detector`. Use the detector deployed on the Pi. The manifest
-records its SHA-256. The agent has no crop step yet, so crop heads can't be
-exported.
+records its SHA-256. The shipped model uses this view, so build both: `full`
+first, then `crop`.
 
 ### 2. Cross-validate
 
 ```bash
-$TRAIN -m training.crossval [--repeats 5] [--n-splits 5] [--n-inner 4]
+$TRAIN -m training.crossval --views full crop [--repeats 5] [--n-splits 5] [--n-inner 4]
 ```
 
 The only step whose numbers are results. Repeated, nested, grouped CV over
-`majority`, `static_logreg`, `static_meanstd_mlp`, and `gru` on shared folds.
+`majority`, `static_logreg`, `static_meanstd_mlp`, and `gru` on shared folds. `--views full crop` adds
+`static_logreg@crop` and `gru@crop`.
 Writes `models/cv_result.json` and `models/cv_oof.npz`. It refuses to run if a
 class has fewer clips or groups than `--n-splits`. `--quick` is for smoke
 tests only.
@@ -98,20 +99,25 @@ tests only.
 ### 3. Fit the deployable head
 
 ```bash
-$TRAIN -m training.train --all-clips [--arm gru|gru@albu_v1]
+$TRAIN -m training.train --all-clips [--arm static_logreg@crop]
 ```
 
-Trains on every clip with the config CV selected. `--fold R:K` fits one outer
+Trains on every clip with the config CV selected. `--arm` takes any
+`static_logreg` or `gru` arm from the CV run and defaults to
+`static_logreg@crop`. `--fold R:K` fits one outer
 fold for debugging.
 
 ### 4. Export
 
 ```bash
-$TRAIN -m training.export_onnx
+$TRAIN -m training.export_onnx [--detector ../notes/detector/tray.onnx]
 ```
 
 Writes fp32 and int8 backbones, `head.onnx`, and a manifest to
-`models/candidate/`.
+`models/candidate/`. A crop candidate also carries its detector as
+`rabbit.onnx`, and export refuses any other detector than the one the crop cache
+used. Promoting it replaces the detector behind the camera preview. Swapping
+`rabbit.onnx` later changes what a promoted crop model sees, so retrain instead.
 
 ### 5. Evaluate
 
@@ -128,7 +134,7 @@ Writes `candidate/gate_result.json` and exits 1 if a gate fails.
 | G3 | ONNX head differs from the torch head (1e-4) |
 | G4 | int8 macro-F1 is more than 0.03 below fp32 |
 | G5 | int8 predicts one class for every clip |
-| G6 | GRU doesn't beat `static_logreg` in CV, provenance mismatches, or the CV run was `--quick` |
+| G6 | the arm doesn't beat full-frame `static_logreg` in CV, a GRU doesn't beat `static_logreg` on its own view, provenance mismatches, or the CV run was `--quick` |
 | G7 | OOF macro-F1 is more than one sd below the deployed model's |
 
 ### 6. Promote
@@ -150,7 +156,7 @@ $TRAIN -m training.verify_predictor_parity
 ### 8. Calibrate the alert threshold
 
 ```bash
-$RUN -m training.calibrate_gate [--arm gru@albu_v1]
+$RUN -m training.calibrate_gate [--arm static_logreg@crop]
 ```
 
 Shows what each `AGENT_INTEREST_THRESHOLD` would have caught. Calibrate the arm

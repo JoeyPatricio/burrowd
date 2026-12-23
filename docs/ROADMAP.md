@@ -39,8 +39,8 @@ runs. See the [December 22 results](detector-log.md#live-capable-rabbit-crop-dec
 - [x] Give the agent 640x360 frames for the crop and keep 224x224 for motion.
 - [x] Port the detector and `RabbitCrop` to C++ and check them against Python on saved frames.
 - [x] Measure [Pi CPU and temperature](detector-log.md#pi-load-at-1-fps) with the detector at 1 FPS while recording.
-- [ ] Decide whether to ship logistic regression instead of the GRU. On the crop it scores [0.489 against 0.468](detector-log.md#the-same-crop-with-the-gru), and gate G6 requires the GRU to win.
-- [ ] Allow crop models through training, export and promotion.
+- [x] Ship logistic regression instead of the GRU. On the crop it scores [0.489 against 0.468](detector-log.md#the-same-crop-with-the-gru).
+- [x] Allow crop models through training, export and promotion.
 
 ## 2. Find what limits accuracy
 
@@ -73,7 +73,7 @@ grooming out of alerts until their recall improves.
 - [ ] Compare activity alerts with six-state behavior alerts.
 - [ ] Calibrate thresholds on out-of-fold predictions.
 - [ ] Recheck motion capture and alert streaks, since a promoted model samples every 1 s instead of 1.5 s.
-- [ ] Resolve the [int8 accuracy loss](../server/models/candidate/gate_result.json) or validate FP32.
+- [ ] Resolve the [int8 accuracy loss](detector-log.md#int8-against-fp32-on-the-pi) or validate FP32. This is the only gate the crop candidate fails.
 - [ ] Test recording continuity and model rollback with email disabled.
 - [ ] Measure missed events, false alerts per day and notification delay.
 - [ ] Evaluate the frozen model and alert policy once on the temporal holdout.

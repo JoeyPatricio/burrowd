@@ -6,10 +6,9 @@ raw uint8 frames under frames/; a later run reuses them, so changing the
 augmentation policy or the backbone re-runs only the embed pass, not every
 decode. The embed pass always runs and writes emb/ plus the manifest.
 
---view crop (Phase 5, training/crop.py) embeds a per-clip ROI crop instead of
-the full frame. It reads the full-view frames tier to find each box, then
-decodes the boxed clips again at higher resolution; that second decode is not
-cached, because it depends on the crop parameters.
+--view crop (training/crop.py) embeds a square around one rabbit instead of the
+full frame. It decodes each clip again at 640x360. Only the cropped eval frames
+are kept, for evaluate.py, and every run rewrites them.
 
 ffmpeg reads real container duration, sidestepping the browser's
 `duration === Infinity` MediaRecorder bug class entirely (no <video> element
@@ -160,6 +159,7 @@ def build_cache(*, cache_dir: Path, labels_json: Path, recordings_dir: Path, bac
             ev = cached_frames(frames_dir / f"{filename}.eval{w}.npy", recording, w)
             if view != FULL_VIEW:
                 ev, _ = crop.cropped_sample(str(recording), w, detector)
+                np.save(frames_dir / eval_name(filename, w, view), ev)
             name = eval_name(filename, w, view)
             np.save(emb_dir / name, embed_frames(backbone, ev))
             eval_names[str(w)] = name
@@ -192,7 +192,7 @@ def main():
     parser.add_argument("--aug-policy", choices=sorted(POLICIES), default=DEFAULT_POLICY,
                         help="training/augment.py policy; several can share one --cache-dir")
     parser.add_argument("--view", choices=VIEWS, default=FULL_VIEW,
-                        help="full frame, or the training/crop.py rabbit crop (crossval-only arm, not exportable)")
+                        help="full frame, or the training/crop.py rabbit crop")
     parser.add_argument("--detector", type=Path, default=crop.DETECTOR, help="rabbit detector for --view crop")
     args = parser.parse_args()
 

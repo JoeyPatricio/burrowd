@@ -8,6 +8,7 @@ from pathlib import Path
 
 MANIFEST_NAME = "manifest.json"
 GATE_RESULT_NAME = "gate_result.json"
+DETECTOR_NAME = "rabbit.onnx"  # also used by the camera preview
 
 
 def sha256_file(path: Path) -> str:

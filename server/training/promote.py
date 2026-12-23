@@ -28,8 +28,8 @@ be in the directory now.
 On success the currently deployed artifacts are copied to
 models/archive/<UTC timestamp>/ (with the previous promoted.json), the
 candidate files are installed one by one via a temp name and os.replace, any
-deployed artifact the new candidate does not have is removed (it is already in
-the archive), and models/promoted.json records the candidate manifest, the
+deployed artifact the new candidate does not have, except the rabbit detector,
+is removed (it is already in the archive), and models/promoted.json records the candidate manifest, the
 gate result, when, and the force reason or null.
 
 Runtime venv or training venv: standard library only.
@@ -47,7 +47,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from training.artifacts import GATE_RESULT_NAME, MANIFEST_NAME, artifacts_in, sha256_file
+from training.artifacts import (
+    DETECTOR_NAME,
+    GATE_RESULT_NAME,
+    MANIFEST_NAME,
+    artifacts_in,
+    sha256_file,
+)
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 PROMOTED_NAME = "promoted.json"
@@ -141,7 +147,8 @@ def promote(models_dir: Path = MODELS_DIR, candidate_dir: Path | None = None,
         shutil.copy2(candidate_dir / name, tmp)
         os.replace(tmp, models_dir / name)
     for path in deployed:
-        if path.name not in artifacts:
+        # The camera preview needs the detector whichever model is deployed.
+        if path.name not in artifacts and path.name != DETECTOR_NAME:
             path.unlink()  # already archived
 
     mismatched = [n for n, h in artifacts.items() if sha256_file(models_dir / n) != h]

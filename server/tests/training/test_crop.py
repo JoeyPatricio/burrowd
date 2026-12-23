@@ -5,8 +5,8 @@ What this pins down:
     through missed detections and falls back to the full frame.
   - extract_frames --view crop writes its own manifest, training variants and
     eval embeddings, and leaves the full view untouched.
-  - crossval.py runs crop only as the paired gru@crop arm, and train.py refuses
-    to fit a crop arm for deployment.
+  - crossval.py runs crop only as paired arms, and train.py can fit one for
+    deployment. The logistic head gives the probabilities crossval scored.
 
 Hermetic: synthetic clips, stub detector and backbone, temp dirs.
 
@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -133,6 +134,9 @@ def test_build_crop_view(tmp: Path) -> None:
     mc, mf = by_name[moving[0]], full_by_name[moving[0]]
     check("a cropped clip embeds differently from the full view",
           not same(mc["variants"][0], mf["variants"][0]) and not same(mc["eval"]["8"], mf["eval"]["8"]))
+    kept = np.load(cache / "frames" / mc["eval"]["8"])
+    check("the cropped eval frames are kept for evaluate.py", np.array_equal(
+        X.embed_frames(kw["backbone"], kept), np.load(emb / mc["eval"]["8"])))
     CV.check_caches_comparable(full, cropped, "gru", "gru@crop")
     check("full and crop caches are a valid paired comparison", True)
 
@@ -161,7 +165,7 @@ def _crop_manifest(cache: Path, manifest: dict, seed: int) -> dict:
 
 
 def test_crossval_crop_arm(tmp: Path) -> None:
-    """gru@crop runs paired on identical folds, never as primary, never deployed."""
+    """Crop arms run paired on identical folds, never as primary, and can be deployed."""
     cache = tmp / "cv-cache"
     manifest = TG.build_cache(cache)
     crop_manifest = _crop_manifest(cache, manifest, seed=2)
@@ -185,7 +189,7 @@ def test_crossval_crop_arm(tmp: Path) -> None:
     check("paired run has gru and gru@crop", set(paired["arms"]) == {"gru", "gru@crop"}, str(sorted(paired["arms"])))
     check("primary gru result unchanged by adding the crop arm",
           paired["arms"]["gru"]["pooled_oof"]["macro_f1"]["mean"] == base["arms"]["gru"]["pooled_oof"]["macro_f1"]["mean"])
-    pc = paired.get("paired_view", {}).get("crop", {})
+    pc = paired.get("paired_extra", {}).get("gru@crop", {})
     check("corrected paired test gru@crop vs gru reported",
           "p_two_sided" in pc.get("corrected_resampled_t", {})
           and len(pc.get("differences", [])) == TG.CFG["repeats"] * TG.CFG["n_splits"], str(pc)[:200])
@@ -201,19 +205,24 @@ def test_crossval_crop_arm(tmp: Path) -> None:
     check("crossval refuses crop as the primary view", ok, msg)
 
     out = tmp / "cv-crop"
-    ok, msg = raises(lambda: T.train_all_clips(cache, out, seed=0, arm="gru@crop"), "agent feeds full frames")
-    check("train --all-clips refuses a crop arm", ok, msg)
-    ok, msg = raises(lambda: T.train_fold(cache, out, 0, 0, seed=0, arm="gru@crop"), "agent feeds full frames")
-    check("train --fold refuses a crop arm", ok, msg)
+    tr = T.train_all_clips(cache, out, seed=0, arm="gru@crop")
+    check("train fits a crop arm on the crop cache", tr["view"] == "crop" and tr["cv_arm"] == "gru@crop")
+    clips = list(range(len(manifest["clips"])))
+    entries, _ = C.split_entries(crop_manifest, clips, [], cache_dir=cache)
+    _, scored = C.split_entries(crop_manifest, [], clips, cache_dir=cache)
+    head = T.fit_arm("static_logreg@crop", entries, {"C": 0.1}, seed=0)
+    probs = torch.softmax(head(T.eval_tensors(scored)[0]), dim=1).detach().numpy()
+    check("the logistic head reproduces crossval's probabilities",
+          np.allclose(probs, CV.fit_logreg(entries, scored, C=0.1, seed=0)["probs"], atol=1e-5))
     ok, msg = raises(lambda: T.train_all_clips(cache, out, seed=0, arm="gru@nope"), "no arm 'gru@nope'")
     check("train refuses an arm the CV run does not have", ok, msg)
-    tr = T.train_all_clips(cache, out, seed=0)
-    check("the default arm still trains from the same run", tr["cv_arm"] == "gru" and tr["view"] == "full")
+    tr = T.train_all_clips(cache, out, seed=0, arm="gru")
+    check("the primary arm trains from the same run", tr["cv_arm"] == "gru" and tr["view"] == "full")
 
     stale = json.loads((out / "cv_result.json").read_text())
     del stale["arm_cache"]
     (out / "cv_result.json").write_text(json.dumps(stale))
-    ok, msg = raises(lambda: T.train_all_clips(cache, out, seed=0), "Re-run crossval.py")
+    ok, msg = raises(lambda: T.train_all_clips(cache, out, seed=0, arm="gru"), "Re-run crossval.py")
     check("train refuses a cv_result without per-arm cache records", ok, msg)
 
 
