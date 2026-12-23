@@ -290,6 +290,16 @@ saved before this check, or while the camera is offline, have no stored view,
 so nothing is skipped until you save them again. Small shifts, zoom and
 rotation can go unnoticed.
 
+### Hourly activity log
+
+While a promoted model runs, the server adds up each UTC hour in
+`data/activity/<day>.json`. `seconds` is the time observed, `states` splits it
+by predicted state, and `motion` divided by `seconds` is the mean motion level.
+Gaps over 30 seconds count as unobserved. The totals don't depend on clips, so
+deleting recordings leaves them alone. They carry the model's mistakes, and
+hopping and grooming are the least reliable. A server restart loses up to a
+minute.
+
 ### Estimate zone visits offline
 
 Export `zones.json` from the editor to run the command below. Use

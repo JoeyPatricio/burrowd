@@ -5,6 +5,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 
 ## Resume here (2026-12-22)
 
+- [ ] Install the hourly activity log on the Pi if it isn't there yet: `ssh -t rabbit 'bash ~/.cache/burrowd/release-activity/install.sh'`. Then look for `data/activity/`.
 - [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
 - [ ] Review the provisional [December 20 boxes](detector-log.md#dim-and-tray-on-december-20-utc), starting with frames 15 and 35.
 
@@ -58,7 +59,10 @@ movement features did not measurably help, so check the labels next.
 Feeding and lying are the best recognized states, and zone visits work without
 the behavior model.
 
-- [ ] Establish activity and zone visit baselines by time of day.
+- [x] Log [hourly activity totals](pipeline.md#hourly-activity-log) that survive clip deletion.
+- [ ] Establish activity baselines by time of day once a week of totals exists.
+- [ ] Decide whether zone visits may use holdout clips. They skip them, so nothing after December 22 UTC counts.
+- [ ] Establish zone visit baselines by time of day.
 - [ ] Skip comparisons when observation coverage is low.
 - [ ] Highlight changes with supporting clips.
 - [ ] Send a daily summary of feeding, activity, zone visits and time not observed.

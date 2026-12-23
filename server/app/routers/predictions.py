@@ -5,7 +5,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.config import DATA_DIR
 from app.lib.iso_time import to_iso_millis
+from app.lib.json_store import create_store
 from app.rate_limit import public_limiter
 
 router = APIRouter()
@@ -19,10 +21,44 @@ events: list[dict] = []
 STALE_SECONDS = 30
 seen_at = 0.0
 
+# Hourly totals outlive the clips. They are saved once a minute to spare the SD card.
+ACTIVITY = DATA_DIR / "activity"
+SAVE_SECONDS = 60
+unsaved: dict[str, dict[str, dict]] = {}
+saved_at = 0.0
+
 
 class PredictionBody(BaseModel):
     label: str | None = None
     confidence: float | None = None
+    motion: float | None = None  # mean level since the previous report
+
+
+def add_hour(day: dict, hour: str, row: dict) -> None:
+    total = day.setdefault(hour, {"seconds": 0, "motion": 0, "states": {}})
+    total["seconds"] = round(total["seconds"] + row["seconds"], 1)
+    total["motion"] = round(total["motion"] + row["motion"], 1)
+    for label, seconds in row["states"].items():
+        total["states"][label] = round(total["states"].get(label, 0) + seconds, 1)
+
+
+async def log_activity(label: str, seconds: float, motion: float, now: float) -> None:
+    """Add time in one state to its UTC hour. Divide motion by seconds for the hour's mean."""
+    global unsaved, saved_at
+    day, hour = to_iso_millis(now)[:13].split("T")
+    add_hour(unsaved.setdefault(day, {}), hour,
+             {"seconds": seconds, "motion": motion * seconds, "states": {label: seconds}})
+    if now - saved_at < SAVE_SECONDS:
+        return
+    saved_at = now
+    pending, unsaved = unsaved, {}
+    ACTIVITY.mkdir(exist_ok=True)
+    for day, hours in pending.items():
+        def merge(saved, hours=hours):
+            for hour, row in hours.items():
+                add_hour(saved, hour, row)
+            return saved
+        await create_store(ACTIVITY, f"{day}.json", {}).update(merge)
 
 
 @router.post("")
@@ -33,12 +69,16 @@ async def post_prediction(body: PredictionBody):
     if not body.label:
         return JSONResponse(status_code=400, content={"error": "label required"})
     now = time.time()
+    # The previous label held until this report.
+    held = (events[-1]["label"], now - seen_at) if events and now - seen_at <= STALE_SECONDS else None
     # The same label after a gap is a new observation, so it gets its own event.
     if not events or events[-1]["label"] != body.label or now - seen_at > STALE_SECONDS:
         events.append({"label": body.label, "confidence": body.confidence, "time": to_iso_millis(now)})
     seen_at = now
     while len(events) > MAX_EVENTS:
         events.pop(0)
+    if held and body.motion is not None:
+        await log_activity(*held, body.motion, now)
     return {"ok": True}
 
 

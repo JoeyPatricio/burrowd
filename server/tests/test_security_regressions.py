@@ -14,6 +14,7 @@ nothing under data/ is written. The one check that logs in successfully
 repoints auth.SESSIONS_FILE at a temp directory for its own duration.
 """
 import io
+import json
 import os
 import shutil
 import sys
@@ -259,18 +260,25 @@ def test_stream_frame_limits(client: TestClient) -> None:
 
 
 def test_stale_predictions(client: TestClient) -> None:
-    """Repeated labels keep the feed fresh without adding events."""
+    """Repeated labels keep the feed fresh and add up to hourly totals, less any gap."""
     hdr = {"X-Agent-Token": AGENT_TOKEN}
-    with patch.object(predictions, "events", []), patch.object(predictions, "time") as clock:
+    with tempfile.TemporaryDirectory() as tmp, patch.object(predictions, "ACTIVITY", Path(tmp)), \
+            patch.object(predictions, "unsaved", {}), patch.object(predictions, "saved_at", 0.0), \
+            patch.object(predictions, "events", []), patch.object(predictions, "time") as clock:
         for seconds, label, count, stale in [
             (0, "resting", 1, False), (25, "resting", 1, False), (50, None, 1, False),
             (56, None, 1, True), (60, "resting", 2, False), (61, "grooming", 3, False),
+            (90, "grooming", 3, False),
         ]:
             clock.time.return_value = 1_800_000_000 + seconds
             if label:
-                client.post("/api/predictions", json={"label": label, "confidence": 80}, headers=hdr)
+                client.post("/api/predictions", json={"label": label, "confidence": 80, "motion": 2},
+                            headers=hdr)
             feed = client.get("/api/predictions").json()
             check(f"prediction feed at {seconds}s", (len(feed["events"]), feed["stale"]) == (count, stale))
+        saved = json.loads((Path(tmp) / "2027-01-15.json").read_text())
+        check("hourly totals skip the gap", saved == {
+            "08": {"seconds": 55, "motion": 110, "states": {"resting": 26, "grooming": 29}}}, str(saved))
 
 
 def test_camera_outages(client: TestClient) -> None:

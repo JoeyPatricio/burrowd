@@ -31,6 +31,7 @@ data/hidden.json*
 data/approved_highlights.json*
 # Thumbnails of the room used to spot camera movement
 data/heatmaps/
+data/activity/
 data/zones.view*
 data/outages.json*
 data/camera-seen
