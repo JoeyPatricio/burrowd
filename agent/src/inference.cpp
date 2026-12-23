@@ -77,9 +77,9 @@ PromotedModel read_promoted(const std::filesystem::path& models_dir) {
             "Promoted model vocabulary differs from the current ethogram. Retrain before use.");
     }
     const auto view = manifest->find("view");
-    if (view != manifest->end() && *view != "full") {
-        throw std::runtime_error(
-            "The promoted crop model needs ROI preprocessing that the agent does not implement.");
+    const bool crop = view != manifest->end() && *view == "crop";
+    if (view != manifest->end() && !crop && *view != "full") {
+        throw std::runtime_error("Promoted model has an unknown view " + view->dump() + ".");
     }
     // is_number_integer() is false for JSON booleans and floats, matching
     // Python's `type(window) is not int`.
@@ -92,82 +92,7 @@ PromotedModel read_promoted(const std::filesystem::path& models_dir) {
     if (frame_seconds == manifest->end() || !frame_seconds->is_number() || *frame_seconds <= 0) {
         throw std::runtime_error("Promoted model must record a positive frame_seconds.");
     }
-    return PromotedModel{kLabels, window->get<int>(), frame_seconds->get<double>()};
-}
-
-struct OnnxPredictor::Impl {
-    Ort::Session backbone;
-    Ort::Session head;
-    std::string backbone_input;
-    std::string backbone_output;
-    std::string head_input;
-    std::string head_output;
-    int num_classes;
-    std::size_t window;
-    std::deque<std::vector<float>> buffer;
-    Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-
-    Impl(const std::filesystem::path& backbone_path, const std::filesystem::path& head_path,
-         int window_size)
-        : backbone(open_session(backbone_path)),
-          head(open_session(head_path)),
-          backbone_input(input_name(backbone)),
-          backbone_output(output_name(backbone)),
-          head_input(input_name(head)),
-          head_output(output_name(head)),
-          num_classes(static_cast<int>(
-              head.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape().back())),
-          window(static_cast<std::size_t>(window_size)) {}
-
-    std::vector<float> run(Ort::Session& session, const std::string& in_name,
-                           const std::string& out_name, std::span<const float> data,
-                           const std::array<std::int64_t, 4>& dims, std::size_t rank) {
-        // ORT reads inputs without writing them, so the const_cast is safe.
-        auto input = Ort::Value::CreateTensor<float>(memory, const_cast<float*>(data.data()),
-                                                     data.size(), dims.data(), rank);
-        const char* in_names[] = {in_name.c_str()};
-        const char* out_names[] = {out_name.c_str()};
-        auto outputs = session.Run(Ort::RunOptions{nullptr}, in_names, &input, 1, out_names, 1);
-        const float* begin = outputs[0].GetTensorData<float>();
-        const auto count = outputs[0].GetTensorTypeAndShapeInfo().GetElementCount();
-        return std::vector<float>(begin, begin + count);
-    }
-};
-
-OnnxPredictor::OnnxPredictor(const std::filesystem::path& backbone,
-                             const std::filesystem::path& head, int window)
-    : impl_(std::make_unique<Impl>(backbone, head, window)) {}
-
-OnnxPredictor::~OnnxPredictor() = default;
-
-std::optional<std::vector<float>> OnnxPredictor::push_frame(std::span<const std::uint8_t> frame) {
-    impl_->buffer.push_back(embed(normalize(frame)));
-    if (impl_->buffer.size() > impl_->window) impl_->buffer.pop_front();
-    if (impl_->buffer.size() < impl_->window) return std::nullopt;
-    const std::vector<std::vector<float>> embeddings(impl_->buffer.begin(), impl_->buffer.end());
-    return softmax(classify(embeddings));
-}
-
-std::size_t OnnxPredictor::window_fill() const { return impl_->buffer.size(); }
-
-void OnnxPredictor::clear() { impl_->buffer.clear(); }
-
-int OnnxPredictor::num_classes() const { return impl_->num_classes; }
-
-std::vector<float> OnnxPredictor::embed(std::span<const float> pixel_values) {
-    return impl_->run(impl_->backbone, impl_->backbone_input, impl_->backbone_output, pixel_values,
-                      {1, 3, kSide, kSide}, 4);
-}
-
-std::vector<float> OnnxPredictor::classify(const std::vector<std::vector<float>>& window) {
-    const std::size_t dim = window.front().size();
-    std::vector<float> flat;
-    flat.reserve(window.size() * dim);
-    for (const auto& embedding : window)
-        flat.insert(flat.end(), embedding.begin(), embedding.end());
-    return impl_->run(
-        impl_->head, impl_->head_input, impl_->head_output, flat,
-        {1, static_cast<std::int64_t>(window.size()), static_cast<std::int64_t>(dim), 0}, 3);
+    return PromotedModel{kLabels, window->get<int>(), frame_seconds->get<double>(), crop};
 }
 
 struct RabbitDetector::Impl {
@@ -233,6 +158,94 @@ std::vector<Box> RabbitDetector::detect(std::span<const std::uint8_t> scene) {
                (box.bottom - pad) / divide};
     }
     return boxes;
+}
+
+struct OnnxPredictor::Impl {
+    Ort::Session backbone;
+    Ort::Session head;
+    std::string backbone_input;
+    std::string backbone_output;
+    std::string head_input;
+    std::string head_output;
+    int num_classes;
+    std::size_t window;
+    std::deque<std::vector<float>> buffer;
+    std::optional<RabbitDetector> detector;
+    RabbitCrop follow;
+    Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+
+    Impl(const std::filesystem::path& backbone_path, const std::filesystem::path& head_path,
+         int window_size, const std::optional<std::filesystem::path>& detector_path)
+        : backbone(open_session(backbone_path)),
+          head(open_session(head_path)),
+          backbone_input(input_name(backbone)),
+          backbone_output(output_name(backbone)),
+          head_input(input_name(head)),
+          head_output(output_name(head)),
+          num_classes(static_cast<int>(
+              head.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape().back())),
+          window(static_cast<std::size_t>(window_size)) {
+        if (detector_path) detector.emplace(*detector_path);
+    }
+
+    std::vector<float> run(Ort::Session& session, const std::string& in_name,
+                           const std::string& out_name, std::span<const float> data,
+                           const std::array<std::int64_t, 4>& dims, std::size_t rank) {
+        // ORT reads inputs without writing them, so the const_cast is safe.
+        auto input = Ort::Value::CreateTensor<float>(memory, const_cast<float*>(data.data()),
+                                                     data.size(), dims.data(), rank);
+        const char* in_names[] = {in_name.c_str()};
+        const char* out_names[] = {out_name.c_str()};
+        auto outputs = session.Run(Ort::RunOptions{nullptr}, in_names, &input, 1, out_names, 1);
+        const float* begin = outputs[0].GetTensorData<float>();
+        const auto count = outputs[0].GetTensorTypeAndShapeInfo().GetElementCount();
+        return std::vector<float>(begin, begin + count);
+    }
+};
+
+OnnxPredictor::OnnxPredictor(const std::filesystem::path& backbone,
+                             const std::filesystem::path& head, int window,
+                             const std::optional<std::filesystem::path>& detector)
+    : impl_(std::make_unique<Impl>(backbone, head, window, detector)) {}
+
+OnnxPredictor::~OnnxPredictor() = default;
+
+std::optional<std::vector<float>> OnnxPredictor::push_frame(std::span<const std::uint8_t> frame) {
+    std::vector<std::uint8_t> cropped;
+    if (impl_->detector) {
+        cropped = crop_scene(frame, impl_->follow.update(impl_->detector->detect(frame)));
+        frame = cropped;
+    }
+    impl_->buffer.push_back(embed(normalize(frame)));
+    if (impl_->buffer.size() > impl_->window) impl_->buffer.pop_front();
+    if (impl_->buffer.size() < impl_->window) return std::nullopt;
+    const std::vector<std::vector<float>> embeddings(impl_->buffer.begin(), impl_->buffer.end());
+    return softmax(classify(embeddings));
+}
+
+std::size_t OnnxPredictor::window_fill() const { return impl_->buffer.size(); }
+
+void OnnxPredictor::clear() {
+    impl_->buffer.clear();
+    impl_->follow = RabbitCrop{};
+}
+
+int OnnxPredictor::num_classes() const { return impl_->num_classes; }
+
+std::vector<float> OnnxPredictor::embed(std::span<const float> pixel_values) {
+    return impl_->run(impl_->backbone, impl_->backbone_input, impl_->backbone_output, pixel_values,
+                      {1, 3, kSide, kSide}, 4);
+}
+
+std::vector<float> OnnxPredictor::classify(const std::vector<std::vector<float>>& window) {
+    const std::size_t dim = window.front().size();
+    std::vector<float> flat;
+    flat.reserve(window.size() * dim);
+    for (const auto& embedding : window)
+        flat.insert(flat.end(), embedding.begin(), embedding.end());
+    return impl_->run(
+        impl_->head, impl_->head_input, impl_->head_output, flat,
+        {1, static_cast<std::int64_t>(window.size()), static_cast<std::int64_t>(dim), 0}, 3);
 }
 
 std::vector<float> softmax(std::span<const float> logits) {

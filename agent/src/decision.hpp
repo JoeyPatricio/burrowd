@@ -83,7 +83,9 @@ public:
     // last label and last capture cleared.
     void reset();
 
-    Decision handle_frame(std::span<const std::uint8_t> frame, double now);
+    // square: 224x224 RGB24 for motion. model_frame: what the predictor takes.
+    Decision handle_frame(std::span<const std::uint8_t> square,
+                          std::span<const std::uint8_t> model_frame, double now);
 
     // handle_frame after the motion step. Tests drive it with recorded motion.
     Decision decide(const Motion& motion, std::span<const std::uint8_t> frame, double now);

@@ -111,8 +111,9 @@ Prediction DecisionLoop::classify(std::span<const std::uint8_t> frame) {
     return result;
 }
 
-Decision DecisionLoop::handle_frame(std::span<const std::uint8_t> frame, double now) {
-    return decide(motion_.motion_level(frame), frame, now);
+Decision DecisionLoop::handle_frame(std::span<const std::uint8_t> square,
+                                    std::span<const std::uint8_t> model_frame, double now) {
+    return decide(motion_.motion_level(square), model_frame, now);
 }
 
 Decision DecisionLoop::decide(const Motion& motion, std::span<const std::uint8_t> frame,

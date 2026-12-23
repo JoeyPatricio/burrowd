@@ -42,32 +42,13 @@ struct PromotedModel {
     std::vector<std::string> labels;
     int window = 0;
     double frame_seconds = 0;
+    bool crop = false;  // view "crop": the model sees RabbitCrop's square, not the full frame
 };
 
 // Reads <models_dir>/promoted.json. Throws std::runtime_error when it is
-// missing, its labels differ from kLabels, its view is not "full", or its
-// window or frame_seconds is not positive.
+// missing, its labels differ from kLabels, its view is not "full" or
+// "crop", or its window or frame_seconds is not positive.
 PromotedModel read_promoted(const std::filesystem::path& models_dir);
-
-// backbone_int8.onnx + head.onnx behind FramePredictor.
-class OnnxPredictor : public FramePredictor {
-public:
-    OnnxPredictor(const std::filesystem::path& backbone, const std::filesystem::path& head,
-                  int window);
-    ~OnnxPredictor() override;
-
-    std::optional<std::vector<float>> push_frame(std::span<const std::uint8_t> frame) override;
-    std::size_t window_fill() const override;
-    void clear() override;
-
-    int num_classes() const;  // last dim of the head's output shape
-    std::vector<float> embed(std::span<const float> pixel_values);  // [3,224,224] -> [1280]
-    std::vector<float> classify(const std::vector<std::vector<float>>& window);  // -> logits
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
 
 // The single-class YOLO export behind RabbitCrop (server/inference/detector.py).
 class RabbitDetector {
@@ -77,6 +58,28 @@ public:
 
     // scene: 640x360 RGB24. Boxes are in scene pixels, best score first.
     std::vector<Box> detect(std::span<const std::uint8_t> scene);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// backbone_int8.onnx + head.onnx behind FramePredictor. With a detector,
+// push_frame takes 640x360 frames and embeds the crop around one rabbit.
+// Without one it takes 224x224 frames.
+class OnnxPredictor : public FramePredictor {
+public:
+    OnnxPredictor(const std::filesystem::path& backbone, const std::filesystem::path& head,
+                  int window, const std::optional<std::filesystem::path>& detector = std::nullopt);
+    ~OnnxPredictor() override;
+
+    std::optional<std::vector<float>> push_frame(std::span<const std::uint8_t> frame) override;
+    std::size_t window_fill() const override;
+    void clear() override;
+
+    int num_classes() const;  // last dim of the head's output shape
+    std::vector<float> embed(std::span<const float> pixel_values);  // [3,224,224] -> [1280]
+    std::vector<float> classify(const std::vector<std::vector<float>>& window);  // -> logits
 
 private:
     struct Impl;

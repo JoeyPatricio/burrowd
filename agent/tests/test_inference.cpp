@@ -72,7 +72,7 @@ json good_record() {
               {"frame_seconds", 1.0},
               {"view", "full"},
               {"cv_arm", "gru@albu_v1"}}},
-            {"gate_result", {{"cv", {{"gru_macro_f1", 0.61}}}}}};
+            {"gate_result", {{"cv", {{"macro_f1", 0.61}}}}}};
 }
 
 std::string promoted_error(const json& record) {
@@ -189,6 +189,7 @@ TEST_CASE("read_promoted accepts a full-view model with the current labels") {
     CHECK(promoted.labels == kLabels);
     CHECK(promoted.window == 12);
     CHECK(promoted.frame_seconds == 1.0);
+    CHECK_FALSE(promoted.crop);
 
     auto record = good_record();
     record["manifest"].erase("view");
@@ -222,11 +223,15 @@ TEST_CASE("read_promoted refuses stale vocabularies") {
     CHECK(promoted_error(record) == message);
 }
 
-TEST_CASE("read_promoted refuses crop models") {
+TEST_CASE("read_promoted accepts crop models and refuses unknown views") {
+    TempDir dir;
     auto record = good_record();
     record["manifest"]["view"] = "crop";
-    CHECK(promoted_error(record) ==
-          "The promoted crop model needs ROI preprocessing that the agent does not implement.");
+    write_promoted(dir.path, record);
+    CHECK(read_promoted(dir.path).crop);
+
+    record["manifest"]["view"] = "zoom";
+    CHECK(promoted_error(record) == "Promoted model has an unknown view \"zoom\".");
 }
 
 TEST_CASE("read_promoted refuses windows that are not positive integers") {

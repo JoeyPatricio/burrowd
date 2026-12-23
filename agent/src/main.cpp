@@ -258,9 +258,10 @@ private:
                     *config_.embed_window_override, promoted.window));
             }
             config_.params.embed_window = promoted.window;
-            auto predictor =
-                std::make_unique<OnnxPredictor>(config_.models_dir / "backbone_int8.onnx",
-                                                config_.models_dir / "head.onnx", promoted.window);
+            auto predictor = std::make_unique<OnnxPredictor>(
+                config_.models_dir / "backbone_int8.onnx", config_.models_dir / "head.onnx",
+                promoted.window,
+                promoted.crop ? std::optional(config_.models_dir / "rabbit.onnx") : std::nullopt);
             // The head's output width and the label vocabulary have to agree.
             // After an ethogram change they won't until a retrain lands, and
             // index 3 would keep resolving to a name, just the wrong one.
@@ -271,6 +272,7 @@ private:
                     predictor->num_classes(), kLabels.size()));
             }
             predictor_ = std::move(predictor);
+            crop_model_ = promoted.crop;
             // The model only saw this spacing. Motion-only runs keep AGENT_FRAME_SECONDS.
             config_.frame_interval = promoted.frame_seconds;
         } catch (const std::exception& err) {
@@ -284,8 +286,9 @@ private:
         if (predictor_) {
             std::string classes;
             for (const auto& label : kLabels) classes += (classes.empty() ? "" : ", ") + label;
-            log(std::format("✓ Models ready (backend: onnxruntime; frame every {}s; classes: {})",
-                            config_.frame_interval, classes));
+            log(std::format(
+                "✓ Models ready (backend: onnxruntime; frame every {}s; view: {}; classes: {})",
+                config_.frame_interval, crop_model_ ? "crop" : "full", classes));
         }
     }
 
@@ -378,7 +381,8 @@ private:
     void on_frame(const CameraFrame& frame, FfmpegCapture::Clock::time_point demuxed_at) {
         std::lock_guard lock(decision_mu_);
         const double now = now_seconds();
-        const Decision d = loop_->handle_frame(frame.square, now);
+        const Decision d =
+            loop_->handle_frame(frame.square, crop_model_ ? frame.scene : frame.square, now);
         const double ms =
             std::chrono::duration<double, std::milli>(FfmpegCapture::Clock::now() - demuxed_at)
                 .count();
@@ -454,6 +458,7 @@ private:
     ServerClient clips_client_;
     Clips clips_;
     std::unique_ptr<OnnxPredictor> predictor_;
+    bool crop_model_ = false;  // set once in load_models, before capture starts
     std::unique_ptr<DecisionLoop> loop_;
     std::mutex decision_mu_;
     double last_published_at_ = 0;  // guarded by decision_mu_
