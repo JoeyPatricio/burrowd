@@ -40,16 +40,16 @@ def models_sandbox(gate_passed: bool | None = True):
         models = tmp / "models"
         cand = models / "candidate"
         cand.mkdir(parents=True)
-        (models / "backbone_int8.onnx").write_bytes(b"old backbone")
+        (models / "backbone_fp32.onnx").write_bytes(b"old backbone")
         (models / "head.onnx").write_bytes(b"old head")
         (models / "head.onnx.data").write_bytes(b"old head weights")
         (models / "head_state.pt").write_bytes(b"training state, not an artifact")
-        (cand / "backbone_int8.onnx").write_bytes(b"new backbone")
+        (cand / "backbone_fp32.onnx").write_bytes(b"new backbone")
         (cand / "head.onnx").write_bytes(b"new head")
         manifest = {"artifacts": {p.name: sha256_file(p) for p in sorted(cand.iterdir())}, "labels": ["a"]}
         (cand / MANIFEST_NAME).write_text(json.dumps(manifest))
         if gate_passed is not None:
-            gate = {"gate_passed": gate_passed, "gates": {"G4": {"passed": gate_passed}}}
+            gate = {"gate_passed": gate_passed, "gates": {"G5": {"passed": gate_passed}}}
             (cand / GATE_RESULT_NAME).write_text(json.dumps(gate))
         yield models
     finally:
@@ -69,7 +69,7 @@ def test_failing_gate_refuses() -> None:
     with models_sandbox(gate_passed=False) as models:
         ok, msg = refused(lambda: P.promote(models, now=NOW))
         check("gate_passed false is refused", ok, msg)
-        check("the refusal names the failed gate", "G4" in msg, msg)
+        check("the refusal names the failed gate", "G5" in msg, msg)
         check("deployed model untouched", (models / "head.onnx").read_bytes() == b"old head")
         check("nothing archived", not (models / "archive").exists())
     with models_sandbox(gate_passed=None) as models:
@@ -123,9 +123,9 @@ def test_successful_promote() -> None:
         record = P.promote(models, now=NOW)
         archive = models / "archive" / "20261006T030405Z"
         check("old artifacts archived", sorted(p.name for p in archive.iterdir())
-              == ["backbone_int8.onnx", "head.onnx", "head.onnx.data"], str(sorted(archive.iterdir())))
+              == ["backbone_fp32.onnx", "head.onnx", "head.onnx.data"], str(sorted(archive.iterdir())))
         check("archived bytes are the old model", (archive / "head.onnx").read_bytes() == b"old head")
-        for name in ("backbone_int8.onnx", "head.onnx"):
+        for name in ("backbone_fp32.onnx", "head.onnx"):
             check(f"{name} installed byte-identical",
                   (models / name).read_bytes() == (models / "candidate" / name).read_bytes())
         check("stale sidecar the candidate lacks is removed", not (models / "head.onnx.data").exists())

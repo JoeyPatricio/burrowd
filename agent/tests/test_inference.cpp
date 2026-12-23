@@ -35,10 +35,6 @@ std::span<const std::uint8_t> frame(std::size_t i) {
     return std::span(frames().data).subspan(i * kFrameBytes, kFrameBytes);
 }
 
-// The fixture uses the fp32 backbone. ORT's int8 kernels give different
-// answers per CPU: on x86 without VNNI, u8s8 products saturate, and the int8
-// embeddings drift to cosine 0.73 of fp32 on an i7-8750H while a VNNI machine
-// stays close. A recording from one CPU would fail on another.
 OnnxPredictor make_predictor(int window) {
     return OnnxPredictor(test::kModelsDir / fixture()["backbone"].get<std::string>(),
                          test::kModelsDir / fixture()["head"].get<std::string>(), window);
@@ -152,19 +148,12 @@ TEST_CASE("classify matches the Python head logits") {
     }
 }
 
-TEST_CASE("the deployed int8 backbone loads and gives a 1280-wide finite embedding") {
-    OnnxPredictor int8(test::kModelsDir / "backbone_int8.onnx", test::kModelsDir / "head.onnx", 8);
-    const auto embedding = int8.embed(normalize(frame(0)));
-    REQUIRE(embedding.size() == 1280);
-    for (const float v : embedding) CHECK(std::isfinite(v));
-}
-
 TEST_CASE("num_classes reads the on-disk head's output width") {
     CHECK(make_predictor(8).num_classes() == 5);
     CHECK(fixture()["numClasses"] == 5);
     // The backbone's [1,1280] output stands in for a head of another width.
-    const OnnxPredictor wide(test::kModelsDir / "backbone_int8.onnx",
-                             test::kModelsDir / "backbone_int8.onnx", 8);
+    const OnnxPredictor wide(test::kModelsDir / "backbone_fp32.onnx",
+                             test::kModelsDir / "backbone_fp32.onnx", 8);
     CHECK(wide.num_classes() == 1280);
 }
 

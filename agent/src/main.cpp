@@ -259,7 +259,7 @@ private:
             }
             config_.params.embed_window = promoted.window;
             auto predictor = std::make_unique<OnnxPredictor>(
-                config_.models_dir / "backbone_int8.onnx", config_.models_dir / "head.onnx",
+                config_.models_dir / "backbone_fp32.onnx", config_.models_dir / "head.onnx",
                 promoted.window,
                 promoted.crop ? std::optional(config_.models_dir / "rabbit.onnx") : std::nullopt);
             // The head's output width and the label vocabulary have to agree.

@@ -1,5 +1,7 @@
-"""Export the frozen backbone + trained head to ONNX, then int8-quantize the
-backbone (the expensive half) with a calibration set of real frames.
+"""Export the frozen backbone and the trained head to ONNX.
+
+The backbone stays fp32. On the Pi, int8 changed the predicted behavior for 19%
+of clips and saved 9 ms of a 1 s frame budget (docs/detector-log.md).
 
 Writes to models/candidate/, never to models/ in place. The agent and the
 server read models/*.onnx directly, so exporting in place WAS the deploy, and
@@ -13,40 +15,31 @@ Usage (from server/, training venv):
 """
 import argparse
 import json
-import random
 import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-import numpy as np
 import torch
-from onnxruntime.quantization import CalibrationDataReader, QuantType, quantize_static
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from shared.frames import extract_frames, normalize
 from shared.labels import ETHOGRAM_VERSION, LABELS
 from training import crop
 from training.artifacts import DETECTOR_NAME, MANIFEST_NAME, artifacts_in, sha256_file
-from training.extract_frames import load_labeled_clips
 from training.model import EMBEDDING_DIM, build_backbone, load_head
 
 ROOT = Path(__file__).resolve().parent.parent.parent  # burrowd/
-RECORDINGS_DIR = ROOT / "data" / "recordings"
 LABELS_JSON = ROOT / "data" / "labels.json"
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 HEAD_STATE_PATH = MODELS_DIR / "head_state.pt"
 CANDIDATE_DIR = MODELS_DIR / "candidate"
 
 # Module globals rather than arguments because tests repoint them (see
-# tests/training/test_export_guards.py). set_output_dir() moves all three together.
+# tests/training/test_export_guards.py). set_output_dir() moves both together.
 BACKBONE_FP32 = CANDIDATE_DIR / "backbone_fp32.onnx"
-BACKBONE_INT8 = CANDIDATE_DIR / "backbone_int8.onnx"
 HEAD_ONNX = CANDIDATE_DIR / "head.onnx"
-CALIBRATION_CLIPS = 20
-CALIBRATION_FRAMES_PER_CLIP = 8
 
 
 def export_backbone(window: int) -> None:
@@ -83,62 +76,9 @@ def export_head(window: int, arm: str) -> None:
     print(f"Exported {HEAD_ONNX}")
 
 
-def pick_calibration_frames(detector: crop.RabbitDetector | None = None, seed: int = 0) -> list[np.ndarray]:
-    """Frames as the backbone will see them: cropped if `detector` is given."""
-    # The same clips the cache trains on: no out_of_view, no outside footage.
-    filenames = [fn for fn, _ in load_labeled_clips(LABELS_JSON)]
-    if not filenames:
-        raise SystemExit(
-            f"No clips with a model-class label in {LABELS_JSON}. int8 "
-            f"calibration needs real footage; label some clips first."
-        )
-    random.Random(seed).shuffle(filenames)
-    frames = []
-    for fn in filenames[:CALIBRATION_CLIPS]:
-        path = RECORDINGS_DIR / fn
-        try:
-            if detector:
-                clip_frames, _ = crop.cropped_sample(str(path), CALIBRATION_FRAMES_PER_CLIP, detector)
-            else:
-                clip_frames = extract_frames(str(path), n=CALIBRATION_FRAMES_PER_CLIP)
-        except ValueError:
-            continue
-        frames.extend(clip_frames)
-    print(f"Calibration set: {len(frames)} frames from {CALIBRATION_CLIPS} clips")
-    return frames
-
-
-class BackboneCalibrationReader(CalibrationDataReader):
-    def __init__(self, frames: list[np.ndarray]):
-        self._data = iter(normalize(f)[np.newaxis, ...].astype(np.float32) for f in frames)
-
-    def get_next(self):
-        item = next(self._data, None)
-        if item is None:
-            return None
-        return {"pixel_values": item}
-
-
-def quantize_backbone(detector: crop.RabbitDetector | None = None) -> None:
-    frames = pick_calibration_frames(detector)
-    reader = BackboneCalibrationReader(frames)
-    quantize_static(
-        model_input=str(BACKBONE_FP32),
-        model_output=str(BACKBONE_INT8),
-        calibration_data_reader=reader,
-        weight_type=QuantType.QInt8,
-        # Per-tensor weight quantization is a known bad fit for MobileNet-style
-        # depthwise convolutions (section 6, risk 2's "large int8 drop" case) —
-        # per-channel is the plan's named fallback.
-        per_channel=True,
-    )
-    print(f"Quantized -> {BACKBONE_INT8}")
-
-
 def set_output_dir(out: Path) -> None:
-    global BACKBONE_FP32, BACKBONE_INT8, HEAD_ONNX
+    global BACKBONE_FP32, HEAD_ONNX
     BACKBONE_FP32 = out / "backbone_fp32.onnx"
-    BACKBONE_INT8 = out / "backbone_int8.onnx"
     HEAD_ONNX = out / "head.onnx"
 
 
@@ -164,15 +104,9 @@ def validate_train_result(result: dict) -> None:
         raise SystemExit("Labels changed after training. Rebuild the cache, cross-validate and retrain before export.")
 
 
-def install_detector(out: Path, detector: Path, train_result: dict) -> crop.RabbitDetector | None:
-    """Ship the detector a crop head was trained behind with it. None for full frames."""
-    (out / DETECTOR_NAME).unlink(missing_ok=True)
-    if train_result["view"] != "crop":
-        return None
+def check_detector(detector: Path, train_result: dict) -> None:
     if sha256_file(detector) != train_result["crop_params"]["detector_sha256"]:
         raise SystemExit(f"{detector} is not the detector the crop cache was made with. Pass that one as --detector.")
-    shutil.copy2(detector, out / DETECTOR_NAME)
-    return crop.RabbitDetector(detector)
 
 
 def write_manifest(out: Path, window: int | None = None, train_result: dict | None = None) -> dict:
@@ -213,10 +147,16 @@ def main():
     # applying to this one.
     (out / "gate_result.json").unlink(missing_ok=True)
     set_output_dir(out)
-    detector = install_detector(out, args.detector, train_result)
+    is_crop = train_result["view"] == "crop"
+    if is_crop:
+        check_detector(args.detector, train_result)
+    # The manifest hashes every graph here, so an earlier candidate's must go.
+    for path in artifacts_in(out):
+        path.unlink()
+    if is_crop:
+        shutil.copy2(args.detector, out / DETECTOR_NAME)
     export_backbone(window)
     export_head(window, train_result["cv_arm"])
-    quantize_backbone(detector)
     manifest = write_manifest(out, window, train_result)
     print(f"\nDone. Candidate in {out} ({len(manifest['artifacts'])} artifacts hashed).")
     print("Nothing is deployed yet: run training.evaluate, then training.promote.")

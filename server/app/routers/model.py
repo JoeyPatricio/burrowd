@@ -11,7 +11,7 @@ from inference.deployment import read_promoted
 
 router = APIRouter()
 
-BACKBONE_NAME = "backbone_int8.onnx"
+BACKBONE_NAME = "backbone_fp32.onnx"
 HEAD_NAME = "head.onnx"
 
 

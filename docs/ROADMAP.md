@@ -15,6 +15,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - The deployed `server/models/rabbit.onnx` matches `notes/detector/tray.onnx`. Both are git-ignored.
 - `HOLDOUT_CUTOFF` on the Pi is `2026-12-23`. Clips from that UTC date on are holdout and stay out of training and tuning.
 - Tracking and behavior alerts are still off. No behavior model has been promoted. The next one predicts six states, since `rearing` is label-only.
+- `notes/crop-candidate/` holds a crop model that passes every gate but isn't promoted. The Pi still runs the agent from before the crop work.
 - On December 22 the Pi had 305 behavior labels, 40 out-of-view clips and one unlabeled clip. 29 of the behavior labels are on imported clips.
 - `notes/rabbit-collection/` holds 112 excerpts across three galleries, 29 of them labeled on the Pi. Training skips imported clips.
 
@@ -73,7 +74,7 @@ grooming out of alerts until their recall improves.
 - [ ] Compare activity alerts with six-state behavior alerts.
 - [ ] Calibrate thresholds on out-of-fold predictions.
 - [ ] Recheck motion capture and alert streaks, since a promoted model samples every 1 s instead of 1.5 s.
-- [ ] Resolve the [int8 accuracy loss](detector-log.md#int8-against-fp32-on-the-pi) or validate FP32. This is the only gate the crop candidate fails.
+- [x] Replace int8 with [fp32](detector-log.md#int8-against-fp32-on-the-pi), which costs 9 ms more per frame on the Pi.
 - [ ] Test recording continuity and model rollback with email disabled.
 - [ ] Measure missed events, false alerts per day and notification delay.
 - [ ] Evaluate the frozen model and alert policy once on the temporal holdout.

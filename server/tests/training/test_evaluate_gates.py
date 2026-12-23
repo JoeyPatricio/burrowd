@@ -5,10 +5,9 @@ exactly it, and the result must flow through promote.py: a passing candidate
 installs, a failing one is refused.
 
 Hermetic. The real MobileNet backbone is replaced by a tiny conv net exported
-to ONNX and int8-quantized with the same onnxruntime quantize_static the real
-export uses. Clips are synthetic frames whose colour encodes the class, so a
+to ONNX. Clips are synthetic frames whose colour encodes the class, so a
 small TemporalHead fitted on their embeddings separates them and the
-in-sample numbers G4 and G5 look at are meaningful. Cache, cv_result.json,
+in-sample predictions G5 looks at are meaningful. Cache, cv_result.json,
 train_result.json, candidate and models dirs all live in a temp dir.
 
 Usage (from server/, training venv):
@@ -31,7 +30,6 @@ warnings.filterwarnings("ignore")
 import numpy as np
 import torch
 import torch.nn as nn
-from onnxruntime.quantization import CalibrationDataReader, QuantType, quantize_static
 
 from shared.frames import normalize
 from shared.labels import ETHOGRAM_VERSION, LABELS
@@ -107,33 +105,11 @@ def fit_head(cache: Path, num_classes: int = len(LABELS)) -> TemporalHead:
     return head
 
 
-class FramesReader(CalibrationDataReader):
-    def __init__(self, cache: Path):
-        names = sorted((cache / "frames").iterdir())
-        self._it = iter({"pixel_values": normalize(f)[np.newaxis].astype(np.float32)}
-                        for p in names for f in np.load(p)[:1])
-
-    def get_next(self):
-        return next(self._it, None)
-
-
-def export_backbones(out: Path, cache: Path, backbone: StubBackbone, int8: str = "quantized") -> None:
-    dummy = torch.randn(1, 3, 224, 224)
-    fp32 = out / "backbone_fp32.onnx"
-    torch.onnx.export(backbone, dummy, str(fp32), input_names=["pixel_values"], output_names=["embedding"],
+def export_backbone(out: Path, backbone: StubBackbone) -> None:
+    torch.onnx.export(backbone, torch.randn(1, 3, 224, 224), str(out / "backbone_fp32.onnx"),
+                      input_names=["pixel_values"], output_names=["embedding"],
                       dynamic_axes={"pixel_values": {0: "batch"}, "embedding": {0: "batch"}},
                       opset_version=17, dynamo=False)
-    int8_path = out / "backbone_int8.onnx"
-    if int8 == "quantized":
-        quantize_static(str(fp32), str(int8_path), FramesReader(cache), per_channel=True,
-                        weight_type=QuantType.QInt8)
-    elif int8 == "unquantized":  # int8 rounding varies by CPU; this leaves it out
-        shutil.copy2(fp32, int8_path)
-    else:  # "perturbed": a different network entirely, standing in for a quantization collapse
-        torch.onnx.export(StubBackbone(seed=99), dummy, str(int8_path), input_names=["pixel_values"],
-                          output_names=["embedding"],
-                          dynamic_axes={"pixel_values": {0: "batch"}, "embedding": {0: "batch"}},
-                          opset_version=17, dynamo=False)
 
 
 def export_head(head: TemporalHead, out: Path, static_batch: bool = False) -> None:
@@ -167,14 +143,14 @@ class World:
         self.n = 0
 
     def scenario(self, *, head: TemporalHead | None = None, state: dict | None = None, static_batch=False,
-                 int8="quantized", cv: dict | None = None, train: dict | None = None,
+                 cv: dict | None = None, train: dict | None = None,
                  promoted: dict | None = None) -> tuple[Path, Path]:
         self.n += 1
         models = self.root / f"models{self.n}"
         cand = models / "candidate"
         cand.mkdir(parents=True)
         head = head or self.good_head
-        export_backbones(cand, self.cache, self.backbone, int8)
+        export_backbone(cand, self.backbone)
         export_head(head, cand, static_batch)
         torch.save(state if state is not None else head.state_dict(), models / "head_state.pt")
         (models / "cv_result.json").write_text(json.dumps(cv if cv is not None else cv_result()))
@@ -203,7 +179,7 @@ def test_good_candidate(w: World) -> dict:
     """A well-formed candidate passes every gate and promotes."""
     models, cand = w.scenario()
     res = w.evaluate(models, cand)
-    for gid in ("G1", "G2", "G3", "G4", "G5", "G6", "G7"):
+    for gid in ("G1", "G2", "G3", "G5", "G6", "G7"):
         check(f"{gid} passes on a good candidate", res["gates"][gid]["passed"], res["gates"][gid].get("detail", ""))
     check("gate_passed is true", res["gate_passed"] is True)
     manifest = json.loads((cand / "manifest.json").read_text())
@@ -213,7 +189,6 @@ def test_good_candidate(w: World) -> dict:
     check("G7 with no promoted.json says so", res["gates"]["G7"]["detail"] == "no deployed baseline")
     check("G6 reports the paired p without requiring it",
           0 < res["gates"]["G6"]["baselines"]["static_logreg"]["corrected_paired_p"] < 1 and res["gates"]["G6"]["significance_required"] is False)
-    check("quant_result.json carries the G4 numbers", (cand / "quant_result.json").is_file())
 
     (models / "rabbit.onnx").write_bytes(b"preview detector")
     record = promote.promote(models_dir=models)
@@ -253,12 +228,6 @@ def test_g3_torch_onnx_mismatch(w: World) -> None:
     res = w.evaluate(*w.scenario(state=state))
     check("G3 fails when torch and ONNX heads differ", not res["gates"]["G3"]["passed"], res["gates"]["G3"].get("detail", ""))
     check("G3 records the logit difference", res["gates"]["G3"].get("max_abs_logit_diff", 0) > E.LOGIT_TOLERANCE)
-
-
-def test_g4_int8_collapse(w: World) -> None:
-    """G4: an int8 backbone that no longer computes the fp32 function fails."""
-    res = w.evaluate(*w.scenario(int8="perturbed"))
-    check("G4 fails on a collapsed int8 backbone", not res["gates"]["G4"]["passed"], res["gates"]["G4"].get("detail", ""))
 
 
 def test_g5_constant_head(w: World) -> None:
@@ -358,8 +327,7 @@ def test_crop_logreg(w: World) -> None:
     cv["arms"]["static_logreg@crop"] = cv_result(gru=0.60)["arms"]["gru"]
     cv["arms"]["gru@crop"] = cv_result(gru=0.55)["arms"]["gru"]
     train = {"cv_arm": "static_logreg@crop", "view": "crop", "crop_params": params}
-    models, cand = w.scenario(head=T.fit_arm("static_logreg@crop", entries, {"C": 0.01}, seed=0), cv=cv, train=train,
-                              int8="unquantized")
+    models, cand = w.scenario(head=T.fit_arm("static_logreg@crop", entries, {"C": 0.01}, seed=0), cv=cv, train=train)
     res = w.evaluate(models, cand)
     check("every gate passes for static_logreg@crop", res["gate_passed"],
           str([res["gates"][g]["detail"] for g in gates_failed(res)]))
@@ -398,7 +366,6 @@ def main() -> None:
             test_g1_wrong_width,
             test_g2_static_batch,
             test_g3_torch_onnx_mismatch,
-            test_g4_int8_collapse,
             test_g5_constant_head,
             test_g6_baseline_and_labels,
             test_g7_against_deployed,

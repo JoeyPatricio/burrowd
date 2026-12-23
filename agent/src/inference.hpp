@@ -64,7 +64,7 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// backbone_int8.onnx + head.onnx behind FramePredictor. With a detector,
+// backbone_fp32.onnx + head.onnx behind FramePredictor. With a detector,
 // push_frame takes 640x360 frames and embeds the crop around one rabbit.
 // Without one it takes 224x224 frames.
 class OnnxPredictor : public FramePredictor {

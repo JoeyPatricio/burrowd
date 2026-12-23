@@ -113,8 +113,8 @@ fold for debugging.
 $TRAIN -m training.export_onnx [--detector ../notes/detector/tray.onnx]
 ```
 
-Writes fp32 and int8 backbones, `head.onnx`, and a manifest to
-`models/candidate/`. A crop candidate also carries its detector as
+Writes the fp32 backbone, `head.onnx`, and a manifest to `models/candidate/`,
+replacing any earlier candidate. A crop candidate also carries its detector as
 `rabbit.onnx`, and export refuses any other detector than the one the crop cache
 used. Promoting it replaces the detector behind the camera preview. Swapping
 `rabbit.onnx` later changes what a promoted crop model sees, so retrain instead.
@@ -132,8 +132,7 @@ Writes `candidate/gate_result.json` and exits 1 if a gate fails.
 | G1 | head output width isn't `len(LABELS)` |
 | G2 | batched output differs from one-at-a-time output (1e-5) |
 | G3 | ONNX head differs from the torch head (1e-4) |
-| G4 | int8 macro-F1 is more than 0.03 below fp32 |
-| G5 | int8 predicts one class for every clip |
+| G5 | the exported pipeline predicts one class for every clip |
 | G6 | the arm doesn't beat full-frame `static_logreg` in CV, a GRU doesn't beat `static_logreg` on its own view, provenance mismatches, or the CV run was `--quick` |
 | G7 | OOF macro-F1 is more than one sd below the deployed model's |
 

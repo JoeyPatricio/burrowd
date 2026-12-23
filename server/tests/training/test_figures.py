@@ -23,8 +23,6 @@ def build_reports(tmp):
     table = crosstab({name: "normal" for name in names}, {name: cv["labels"][i] for name, i in zip(names, arrays["y"], strict=True)})
     (tmp / "recoding_report.json").write_text(json.dumps(table))
     (tmp / "reliability.json").write_text(json.dumps({"kappa": .5, "n": 12, "ethogram_version": ETHOGRAM_VERSION}))
-    (tmp / "candidate").mkdir()
-    (tmp / "candidate" / "quant_result.json").write_text(json.dumps({"fp32_macro_f1": .6, "int8_macro_f1": .59, "delta": .01, "n": len(names)}))
     (tmp / "learning").mkdir()
     points = []
     for number, count in enumerate([21, 42]):
@@ -47,7 +45,7 @@ def test_exports(tmp):
     cv, arrays = build_reports(tmp)
     output = tmp / "figures"
     made = generate(models_dir=tmp, out_dir=output, arm="static_logreg")
-    check("all six figure kinds export standalone SVG and PDF", made == list(KINDS)
+    check("all five figure kinds export standalone SVG and PDF", made == list(KINDS)
           and all((output / f"{kind}.{suffix}").stat().st_size > 1000 for kind in KINDS for suffix in ("svg", "pdf")))
     checked = True
     for kind in made:
@@ -61,8 +59,6 @@ def test_exports(tmp):
     confusion = json.loads((output / "oof_confusion.json").read_text())["data"]
     check("confusion matrix counts one repeat without inflating sample size", sum(map(sum, confusion["matrix"])) == len(arrays["y"])
           and confusion["matrix"] == cv["arms"]["static_logreg"]["per_repeat_confusion"][0])
-    quant = (output / "quantization.csv").read_text()
-    check("quantization is labeled in-sample and lacks invented latency", "in-sample deployment check" in quant and "latency" not in quant and "0.59" in quant)
     learning = json.loads((output / "learning_curve.json").read_text())["data"]
     check("learning curve uses actual recorded per-fold clip counts", [p["n_train_mean"] for p in learning["points"]] == [21, 42])
     human = json.loads((output / "kappa.json").read_text())["data"]

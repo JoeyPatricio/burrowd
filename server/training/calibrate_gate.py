@@ -9,8 +9,7 @@ the shipped arm's probabilities for each clip from folds that never trained on i
 averaged over repeats (every repeat's prediction for a clip is out-of-fold, so
 the average is too).
 
-It never loads an ONNX model. That also means it no longer measures int8
-quantization; training/evaluate.py's deployment gates own that question.
+It never loads an ONNX model.
 
 It scores with shared.labels.interest_score, the Python copy of the agent's
 gate in agent/src/decision.cpp. Keep the two in step, or this measures a

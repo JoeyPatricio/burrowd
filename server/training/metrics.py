@@ -22,9 +22,8 @@ def confusion_matrix(true_ids, pred_ids, n_classes: int = len(LABELS)) -> np.nda
 
 
 def per_class_report(cm: np.ndarray, labels: list[str] = LABELS) -> dict:
-    """Precision, recall and support per class. The shape train_result.json
-    and quant_result.json already store, kept as-is so old results stay
-    readable."""
+    """Precision, recall and support per class. The shape old
+    train_result.json files store, kept as-is so they stay readable."""
     report = {}
     for k, label in enumerate(labels):
         tp = cm[k, k]

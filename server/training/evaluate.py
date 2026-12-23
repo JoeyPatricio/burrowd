@@ -1,4 +1,5 @@
 """Deployment gate for models/candidate/: G1-G7, written to gate_result.json.
+G4 compared an int8 backbone with fp32 and went away when fp32 shipped.
 
 The science lives in crossval.py, whose pooled out-of-fold numbers are the
 only ones this project reports. This file answers a different question: is
@@ -13,7 +14,7 @@ G1  head.onnx output width equals len(LABELS). The agent keeps its own
     runtime guard as defence in depth; this one fires at build time, before a
     stale head can reach the agent at all, rather than at 3am when the agent
     restarts and quietly falls back to motion-only.
-G2  The batch axis actually batches: head.onnx at batch 3 and each backbone at
+G2  The batch axis actually batches: head.onnx at batch 3 and the backbone at
     batch 2 return that many rows, and every row equals the same input run
     alone (within 1e-5). A statically batched export either raises here or
     fails the row comparison.
@@ -21,9 +22,7 @@ G3  The ONNX fp32 head reproduces the torch head (head_state.pt) within 1e-4
     max absolute logit difference on every cached eval embedding. Comparing
     logits, not accuracies: two different models can score the same accuracy,
     which is how the old check passed while proving nothing.
-G4  int8 backbone macro-F1 within 0.03 of the fp32 backbone. See "G4's eval
-    set" below.
-G5  Not degenerate: the deployed (int8) pipeline must not predict a single
+G5  Not degenerate: the exported pipeline must not predict a single
     class for every clip (metrics.check_degenerate).
 G6  The candidate's arm beats its baselines in cv_result.json: pooled OOF
     macro-F1 (mean over repeats) strictly above each one's on the same folds,
@@ -42,17 +41,6 @@ G7  Not worse than the deployed model by more than one fold-sd: the
     different tasks, so it passes with that stated in the detail rather than
     comparing them.
 
-G4's eval set. The candidate is the --all-clips model, trained on every
-labeled clip, so no held-out clips exist for it. G4 does not need them: it
-asks whether int8 quantization changed what the same weights predict, which
-is a property of the two numeric implementations, not of generalization. It
-runs every cached clip's eval sample (frames/<clip>.eval<W>.npy, the identical
-uint8 frames crossval.py's eval embeddings came from) through both backbones
-into the same head, and compares macro-F1 against the human labels. Those
-macro-F1s are in-sample and are NOT accuracy results; only their difference
-is the gate. The fp32/int8 argmax agreement rate is reported alongside, since
-it is the more sensitive view of the same damage.
-
 G6 and significance. G6 requires beating the baselines on the point estimate
 and reports the Nadeau-Bengio corrected paired p-value against each, but does
 not require significance. At a few hundred clips with 5 outer folds the
@@ -60,8 +48,6 @@ corrected test has little power: a real 3-5 point gain will usually not reach
 p < 0.05, and a gate that demanded it would block most genuine improvements.
 The significance claim belongs in the write-up, where the p-value is reported
 as is.
-
-Also writes candidate/quant_result.json, the G4 numbers on their own.
 
 Usage (from server/, training venv, after export_onnx.py):
     .venv-train/bin/python -m training.evaluate [--candidate-dir DIR] [--models-dir DIR]
@@ -86,16 +72,15 @@ from shared.frames import normalize
 from shared.labels import ETHOGRAM_VERSION, LABELS
 from training.artifacts import GATE_RESULT_NAME, MANIFEST_NAME, artifacts_in, sha256_file
 from training.cache import DEFAULT_CACHE_DIR, FULL_VIEW, LEGACY_POLICY, load_manifest
-from training.metrics import check_degenerate, confusion_matrix, macro_f1
+from training.metrics import check_degenerate
 from training.model import load_head
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
 LOGIT_TOLERANCE = 1e-4   # G3
 BATCH_TOLERANCE = 1e-5   # G2
-INT8_TOLERANCE = 0.03    # G4: macro-F1 points int8 may lose to fp32
 
-BACKBONES = ("backbone_fp32.onnx", "backbone_int8.onnx")
+BACKBONE = "backbone_fp32.onnx"
 HEAD = "head.onnx"
 
 
@@ -205,9 +190,8 @@ def gate_g2(inp: Inputs) -> dict:
     frames = np.load(inp.frames_paths[0])[:2]
     if len(frames) < 2:
         frames = np.concatenate([frames, frames])
-    for name in BACKBONES:
-        sess = _session(inp.path(name))
-        results[name] = _batch_check(lambda b, s=sess: _run_backbone(s, b), frames)
+    backbone = _session(inp.path(BACKBONE))
+    results[BACKBONE] = _batch_check(lambda b: _run_backbone(backbone, b), frames)
     ok = all(r[0] for r in results.values())
     return {"passed": ok, "detail": "; ".join(f"{k}: {v[1]}" for k, v in results.items())}
 
@@ -222,32 +206,15 @@ def gate_g3(inp: Inputs) -> dict:
             "detail": f"max |torch - onnx| logit {diff:.2e} over {len(inp.y)} clips (tolerance {LOGIT_TOLERANCE:g})"}
 
 
-def pipeline_probs(inp: Inputs, backbone_name: str) -> np.ndarray:
-    backbone = _session(inp.path(backbone_name))
-    head = _session(inp.path(HEAD))
+def gate_g5(inp: Inputs) -> dict:
+    backbone = _session(inp.path(BACKBONE))
     windows = np.stack([_run_backbone(backbone, np.load(p)) for p in inp.frames_paths])
-    return _softmax(_run_head(head, windows))
-
-
-def gate_g4(inp: Inputs, probs: dict) -> dict:
-    p32, p8 = probs["backbone_fp32.onnx"], probs["backbone_int8.onnx"]
-    f1_32 = macro_f1(confusion_matrix(inp.y.tolist(), p32.argmax(1).tolist()))
-    f1_8 = macro_f1(confusion_matrix(inp.y.tolist(), p8.argmax(1).tolist()))
-    agreement = float((p32.argmax(1) == p8.argmax(1)).mean())
-    delta = f1_32 - f1_8
-    return {"passed": delta <= INT8_TOLERANCE, "fp32_macro_f1": f1_32, "int8_macro_f1": f1_8,
-            "delta": delta, "argmax_agreement": agreement, "n": len(inp.y),
-            "detail": f"int8 macro-F1 {f1_8:.3f} vs fp32 {f1_32:.3f} (delta {delta:+.3f}, tolerance "
-                      f"{INT8_TOLERANCE}); argmax agreement {agreement:.1%}. In-sample: only the delta is the gate."}
-
-
-def gate_g5(inp: Inputs, probs: dict) -> dict:
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        degenerate = check_degenerate(probs["backbone_int8.onnx"], inp.y)
-    predicted = sorted({LABELS[c] for c in probs["backbone_int8.onnx"].argmax(1)})
+    probs = _softmax(_run_head(_session(inp.path(HEAD)), windows))
+    with contextlib.redirect_stdout(io.StringIO()):
+        degenerate = check_degenerate(probs, inp.y)
+    predicted = sorted({LABELS[c] for c in probs.argmax(1)})
     return {"passed": not degenerate, "predicted_classes": predicted,
-            "detail": f"int8 pipeline predicts {len(predicted)} distinct classes: {predicted}"}
+            "detail": f"the pipeline predicts {len(predicted)} distinct classes: {predicted}"}
 
 
 def _headline(cv: dict, arm: str = "gru") -> dict:
@@ -353,15 +320,6 @@ def _guarded(fn, *args) -> dict:
         return {"passed": False, "detail": f"{type(err).__name__}: {str(err).splitlines()[0][:300]}"}
 
 
-def _with_probs(gate, inp: Inputs, probs: dict) -> dict:
-    """G4 and G5 share one pass of every clip through each backbone; if that
-    pass failed for either backbone, both gates fail with its error."""
-    for value in probs.values():
-        if isinstance(value, Exception):
-            raise value
-    return gate(inp, probs)
-
-
 def evaluate(*, candidate_dir: Path, models_dir: Path = MODELS_DIR, cache_dir: Path = DEFAULT_CACHE_DIR,
              cv_result: Path | None = None, head_state: Path | None = None,
              train_result: Path | None = None) -> dict:
@@ -372,19 +330,11 @@ def evaluate(*, candidate_dir: Path, models_dir: Path = MODELS_DIR, cache_dir: P
         head_state=head_state or models_dir / "head_state.pt",
         train_result=train_result or models_dir / "train_result.json",
     )
-    probs = {}
-    for name in BACKBONES:
-        try:
-            probs[name] = pipeline_probs(inp, name)
-        except Exception as err:
-            probs[name] = err
-
     gates = {
         "G1": _guarded(gate_g1, inp),
         "G2": _guarded(gate_g2, inp),
         "G3": _guarded(gate_g3, inp),
-        "G4": _guarded(_with_probs, gate_g4, inp, probs),
-        "G5": _guarded(_with_probs, gate_g5, inp, probs),
+        "G5": _guarded(gate_g5, inp),
         "G6": _guarded(gate_g6, inp),
         "G7": _guarded(gate_g7, inp),
     }
@@ -399,10 +349,6 @@ def evaluate(*, candidate_dir: Path, models_dir: Path = MODELS_DIR, cache_dir: P
         "created_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
     }
     inp.candidate_dir.joinpath(GATE_RESULT_NAME).write_text(json.dumps(result, indent=2) + "\n")
-    if "fp32_macro_f1" in gates["G4"]:
-        quant = {k: gates["G4"][k] for k in ("fp32_macro_f1", "int8_macro_f1", "delta", "argmax_agreement", "n")}
-        quant["note"] = "In-sample macro-F1 of the all-clips candidate; only the fp32-int8 delta is meaningful."
-        inp.candidate_dir.joinpath("quant_result.json").write_text(json.dumps(quant, indent=2) + "\n")
     return result
 
 

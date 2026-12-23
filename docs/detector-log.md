@@ -64,8 +64,8 @@ repeats, using `tray.onnx`, the detector on the Pi.
 
 ### Int8 against fp32 on the Pi
 
-A crop candidate trained on all 263 clips passed every promotion gate except
-G4, the int8 loss. These scores are on its own training clips, so only the gap
+The agent now runs the fp32 backbone. A crop candidate trained on all 263 clips
+had failed only G4, the gate on int8 accuracy loss, which is gone. These scores are on its own training clips, so only the gap
 between the rows means anything.
 
 | Backbone | Machine | Macro-F1 | Time per frame |
@@ -77,7 +77,7 @@ between the rows means anything.
 - On the Pi, int8 and fp32 picked the same behavior for 81% of clips. The
   laptop's CPU saturates int8 products, so G4 looks worse there than on the Pi.
 - fp32 costs 9 ms more per frame, out of a 1 s budget.
-- Nothing was promoted or copied to the live service.
+- With fp32 the candidate passes every gate. Nothing was promoted or copied to the live service.
 
 ### Pi load at 1 FPS
 

@@ -3,17 +3,15 @@ training-eval-path vs runtime-inference-path parity check).
 
 Runs after promote, against what is actually deployed in models/. For every
 cached clip's eval sample (frames/<clip>.eval<W>.npy, the frames crossval.py
-and evaluate.py's G4 use), it computes class probabilities two ways:
+and evaluate.py's G5 use), it computes class probabilities two ways:
 
-  flat      the int8 backbone over all W frames in one batch, then head.onnx
+  flat      the backbone over all W frames in one batch, then head.onnx
   runtime   inference/predictor.py's ring buffer, fed one frame at a time,
             exactly as the agent does
 
 and requires every clip's probabilities to match within 1e-5 and the argmax
-to agree. This used to compare one accuracy against evaluate.py's
-quant_result.json; two pipelines can reach the same accuracy while predicting
-different clips, so per-clip probabilities are the stronger check, and it no
-longer depends on a file from another step.
+to agree. Two pipelines can reach the same accuracy while predicting different
+clips, so it compares per-clip probabilities.
 
 Needs a cache with an eval sample for the deployed window.
 
@@ -64,7 +62,7 @@ def main():
     if manifest.get("labels_sha256") != deployed.get("labels_sha256"):
         raise SystemExit("Cache labels differ from the promoted model. Use its frozen cache for parity.")
 
-    backbone = Backbone(str(args.models_dir / "backbone_int8.onnx"))
+    backbone = Backbone(str(args.models_dir / "backbone_fp32.onnx"))
     head = TemporalHead(str(args.models_dir / "head.onnx"))
 
     worst, disagree, n = 0.0, [], 0

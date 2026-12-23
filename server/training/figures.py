@@ -4,8 +4,6 @@ No training, annotation or placeholder results. Missing requested inputs are
 errors. Each SVG/PDF has a JSON sidecar with plotted data and source hashes.
 """
 import argparse
-import csv
-import io
 import json
 import sys
 from datetime import UTC, datetime
@@ -18,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from training.metrics import confusion_matrix
 from training.pose_features import sha256, validate_oof
 
-KINDS = ("head_ablation", "oof_confusion", "recoding", "kappa", "quantization", "learning_curve")
+KINDS = ("head_ablation", "oof_confusion", "recoding", "kappa", "learning_curve")
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -101,17 +99,6 @@ def prepare(inputs, kind, *, arm="gru", repeat=0):
         return {"rows": report["rows"], "columns": report["columns"], "matrix": matrix.tolist(),
                 "n_recoded": report["n_recoded"], "n_v1": report["n_v1"],
                 "note": "unlabeled clips stay visible. Counts describe recoding progress, not model accuracy"}
-    if kind == "quantization":
-        q = inputs.json("candidate/quant_result.json")
-        n = _finite(q["n"], "quantization n", 1)
-        fp = _finite(q["fp32_macro_f1"], "fp32 macro-F1", 0, 1)
-        int8 = _finite(q["int8_macro_f1"], "int8 macro-F1", 0, 1)
-        if not np.isclose(fp - int8, q["delta"], atol=1e-8):
-            raise ValueError("quantization delta disagrees with the recorded macro-F1 scores")
-        return {"columns": ["Model", "Macro-F1", "Clips", "Evaluation"],
-                "rows": [["fp32", fp, n, "in-sample deployment check"],
-                         ["int8 candidate", int8, n, "in-sample deployment check"]],
-                "note": "G4 uses all cached clips for the final all-clips model. These are deployment scores. Per-tensor and latency measurements are absent and are not inferred"}
     if kind == "learning_curve":
         spec_path = Path("learning/learning_curve.json")
         spec = inputs.json(spec_path)
@@ -186,14 +173,6 @@ def render(kind, data):
         ax.set_ylabel("True label" if kind == "oof_confusion" else "v1 label")
         ax.set_title(f"{data['arm']}, OOF repeat {data['repeat']}, n={data['n']}" if kind == "oof_confusion"
                      else f"Recoding progress: {data['n_recoded']}/{data['n_v1']}")
-    elif kind == "quantization":
-        ax.axis("off")
-        shown = [[row[0], f"{row[1]:.4f}", str(row[2]), row[3]] for row in data["rows"]]
-        table = ax.table(cellText=shown, colLabels=data["columns"], loc="center", cellLoc="center")
-        table.auto_set_font_size(False)
-        table.set_fontsize(9)
-        table.scale(1, 2)
-        ax.set_title("Quantization deployment check, in-sample")
     else:
         points = data["points"]
         for arm in points[0]["arms"]:
@@ -234,14 +213,6 @@ def generate(*, models_dir, out_dir, kinds=KINDS, arm="gru", repeat=0):
                 outputs[path.name] = sha256(path)
         finally:
             plt.close(fig)
-        if kind == "quantization":
-            text = io.StringIO(newline="")
-            writer = csv.writer(text)
-            writer.writerow(data["columns"])
-            writer.writerows(data["rows"])
-            path = out_dir / "quantization.csv"
-            path.write_text(text.getvalue())
-            outputs[path.name] = sha256(path)
         provenance["outputs"] = outputs
         (out_dir / f"{kind}.json").write_text(json.dumps(provenance, indent=2, allow_nan=False) + "\n")
     return [kind for kind, _, _ in prepared]

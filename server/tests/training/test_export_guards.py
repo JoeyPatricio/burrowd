@@ -1,6 +1,6 @@
 """Regression gate for the export guards.
 
-Four things that were silently wrong and would each ship a broken model:
+Three things that were silently wrong and would each ship a broken model:
   0.1 head.onnx exported with a STATIC batch axis, so the head could not be
       evaluated in batches. torch 2.14 defaults to the dynamo exporter, which
       specializes a batch-1 example input to a literal 1 and rejects the
@@ -8,15 +8,11 @@ Four things that were silently wrong and would each ship a broken model:
   0.2 export_head used strict load_state_dict; that must STAY strict, because
       strict=False would "succeed" against a stale checkpoint by leaving the
       final layer at its random init and export a model that predicts noise.
-  0.3 int8 calibration frames were drawn without filtering on LABELS, so
-      `out_of_view` clips (a valid label, not a model class) could set the
-      quantized backbone's dynamic range.
-  0.4 training/model.py hardcoded NUM_CLASSES = 5, which survived the ethogram
+  0.3 training/model.py hardcoded NUM_CLASSES = 5, which survived the ethogram
       v2 migration.
 
-Nothing here writes into models/ or touches data/labels.json; the
-calibration check runs against a temp labels file with module globals
-repointed. No trained checkpoint is required.
+Nothing here writes into models/ or touches data/labels.json. No trained
+checkpoint is required.
 
 Usage (from server/, training venv):
     .venv-train/bin/python -m tests.training.test_train_guards
@@ -102,69 +98,14 @@ def test_head_export_rejects_a_stale_checkpoint() -> None:
         export_onnx.HEAD_STATE_PATH = real
 
 
-def test_calibration_skips_non_model_classes() -> None:
-    """0.3: int8 calibration must draw only from model classes."""
-    tmp = Path(tempfile.mkdtemp())
-    labels_path = tmp / "labels.json"
-    # Three real clips, three out_of_view. Filenames need not exist on disk:
-    # the filter runs before any decode, and a missing file is skipped anyway.
-    labels_path.write_text(json.dumps({
-        "recording-clip-a.webm": LABELS[0],
-        "recording-clip-b.webm": LABELS[1],
-        "recording-clip-c.webm": LABELS[2],
-        "recording-clip-d.webm": CODING_ONLY[0],
-        "recording-clip-e.webm": CODING_ONLY[0],
-        "recording-clip-f.webm": CODING_ONLY[0],
-    }))
-
-    seen: list[str] = []
-
-    def fake_extract(path, n):  # noqa: ANN001
-        seen.append(Path(path).name)
-        raise ValueError("no such clip")  # skipped by the existing handler
-
-    export_onnx.LABELS_JSON, real_labels = labels_path, export_onnx.LABELS_JSON
-    export_onnx.extract_frames, real_extract = fake_extract, export_onnx.extract_frames
-    try:
-        export_onnx.pick_calibration_frames()
-    finally:
-        export_onnx.LABELS_JSON = real_labels
-        export_onnx.extract_frames = real_extract
-
-    out_of_view_seen = [f for f in seen if f in {"recording-clip-d.webm",
-                                                 "recording-clip-e.webm",
-                                                 "recording-clip-f.webm"}]
-    check("0.3 calibration considered the model-class clips", len(seen) == 3, f"saw {seen}")
-    check("0.3 calibration skipped every out_of_view clip",
-          not out_of_view_seen, f"sampled {out_of_view_seen}")
-
-
-def test_calibration_fails_loudly_with_nothing_to_calibrate_on() -> None:
-    """0.3: an all-out_of_view labels file must not silently calibrate on nothing."""
-    tmp = Path(tempfile.mkdtemp())
-    labels_path = tmp / "labels.json"
-    labels_path.write_text(json.dumps({"recording-clip-a.webm": CODING_ONLY[0]}))
-
-    export_onnx.LABELS_JSON, real = labels_path, export_onnx.LABELS_JSON
-    try:
-        export_onnx.pick_calibration_frames()
-        check("0.3 an empty calibration set exits with a reason", False,
-              "returned instead of exiting")
-    except SystemExit as err:
-        check("0.3 an empty calibration set exits with a reason",
-              "calibration" in str(err).lower(), f"exited with: {err}")
-    finally:
-        export_onnx.LABELS_JSON = real
-
-
 def test_class_count_is_derived_from_the_ethogram() -> None:
-    """0.4: no hardcoded class count anywhere in the model definition."""
-    check("0.4 model.NUM_CLASSES tracks the ethogram",
+    """0.3: no hardcoded class count anywhere in the model definition."""
+    check("0.3 model.NUM_CLASSES tracks the ethogram",
           NUM_CLASSES == len(LABELS), f"{NUM_CLASSES} vs {len(LABELS)}")
-    check("0.4 a default-constructed head is the ethogram's width",
+    check("0.3 a default-constructed head is the ethogram's width",
           TemporalHead().fc.out_features == len(LABELS),
           f"{TemporalHead().fc.out_features} vs {len(LABELS)}")
-    check("0.4 out_of_view is a valid code but not a model class",
+    check("0.3 out_of_view is a valid code but not a model class",
           set(ALL_CODES) - set(LABELS) == set(CODING_ONLY),
           f"ALL_CODES={ALL_CODES} LABELS={LABELS}")
 
@@ -193,8 +134,7 @@ def test_export_requires_matching_training() -> None:
         detector = Path(tmp) / "other.onnx"
         detector.write_bytes(b"another detector")
         try:
-            export_onnx.install_detector(Path(tmp), detector, {
-                "view": "crop", "crop_params": {"detector_sha256": "0" * 64}})
+            export_onnx.check_detector(detector, {"crop_params": {"detector_sha256": "0" * 64}})
             check("export refuses a detector the crop cache did not use", False)
         except SystemExit as err:
             check("export refuses a detector the crop cache did not use", "--detector" in str(err))
@@ -226,8 +166,6 @@ def main() -> None:
     tests = (
         test_head_exports_with_dynamic_batch_axis,
         test_head_export_rejects_a_stale_checkpoint,
-        test_calibration_skips_non_model_classes,
-        test_calibration_fails_loudly_with_nothing_to_calibrate_on,
         test_class_count_is_derived_from_the_ethogram,
         test_export_requires_matching_training,
         test_export_cannot_write_live_models,

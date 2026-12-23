@@ -16,8 +16,7 @@ view, predictions, clips, and alerts to the server. It reads `data/.env` and
 | `src/main.cpp` | Configuration, the monitor state machine, threads, and signals |
 
 The fixtures in `tests/fixtures/` have no generator. Edit them by hand when
-behavior changes on purpose. The inference fixture uses `backbone_fp32.onnx`
-because int8 output varies across x86 CPUs.
+behavior changes on purpose.
 
 ## Collect quiet periods
 

@@ -28,7 +28,7 @@ from tests.checks import check, finish
 def exercise_model_bundle(root):
     source = root / "bundle-source"
     source.mkdir()
-    artifacts = {"backbone_int8.onnx": b"backbone", "head.onnx": b"head graph",
+    artifacts = {"backbone_fp32.onnx": b"backbone", "head.onnx": b"head graph",
                  "head.onnx.data": b"external head weights"}
     for name, data in artifacts.items():
         (source / name).write_bytes(data)
@@ -73,7 +73,7 @@ def exercise(root):
               "gate_result": {"cv": {"macro_f1": 0.61}}}
     (root / "promoted.json").write_text(json.dumps(record))
     (root / "head.onnx").touch()
-    (root / "backbone_int8.onnx").touch()
+    (root / "backbone_fp32.onnx").touch()
     # A newer candidate must not change what the deployed panel describes.
     (root / "train_result.json").write_text(json.dumps({"window": 4, "val_acc": 1.0}))
     with patch.object(model, "MODELS_ONNX_DIR", root):

@@ -258,7 +258,7 @@ def test_calibrate_gate_uses_oof(out: Path) -> None:
     """calibrate_gate.py reads OOF probabilities and never touches an ONNX model."""
     source = (SERVER_DIR / "training" / "calibrate_gate.py").read_text()
     check("calibrate_gate loads no ONNX model",
-          not any(s in source for s in ("backbone_int8", "head.onnx", "inference.backbone",
+          not any(s in source for s in ("backbone_fp32", "head.onnx", "inference.backbone",
                                         "inference.temporal_head", "InferenceSession")))
     if not RUNTIME_PYTHON.is_file():
         check("runtime venv available for calibrate_gate", False, f"{RUNTIME_PYTHON} missing; set BT_RUNTIME_PYTHON")

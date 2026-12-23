@@ -74,12 +74,8 @@ def main():
     print(f"CPU inference benchmark on {platform.node()} ({platform.machine()}).")
     print(f"CPU execution provider, window={window}\n")
 
-    bench_session(
-        "backbone fp32", MODELS_DIR / "backbone_fp32.onnx",
-        lambda: np.random.randn(1, 3, 224, 224).astype(np.float32),
-    )
-    backbone_int8_times = bench_session(
-        "backbone int8", MODELS_DIR / "backbone_int8.onnx",
+    backbone_times = bench_session(
+        "backbone", MODELS_DIR / "backbone_fp32.onnx",
         lambda: np.random.randn(1, 3, 224, 224).astype(np.float32),
     )
     head_times = bench_session(
@@ -87,9 +83,9 @@ def main():
         lambda: np.random.randn(1, window, embed_dim).astype(np.float32),
     )
 
-    if backbone_int8_times is not None and head_times is not None:
-        per_step = np.median(backbone_int8_times) + np.median(head_times)
-        print(f"\nEstimated per-frame step (int8 backbone + head): {per_step:.2f}ms")
+    if backbone_times is not None and head_times is not None:
+        per_step = np.median(backbone_times) + np.median(head_times)
+        print(f"\nEstimated per-frame step (backbone + head): {per_step:.2f}ms")
         print("Default agent frame budget: 1500ms (AGENT_FRAME_SECONDS)")
         print(f"Estimated headroom: {1500/per_step:.1f}x default budget (isolated inference only)")
 
