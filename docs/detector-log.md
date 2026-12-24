@@ -27,6 +27,22 @@ UTC on December 19 and 20 that were unlabeled when the model was trained.
 Run `.venv-train/bin/python ../notes/night-review/score.py` from `server/` to
 rescore.
 
+### Training on the 40 night clips
+
+Adding them made no measurable difference, so the live model stays. Both rows
+use the same folds and scored clips, with ten repeats of 5-fold cross-validation
+and the live model's logistic regression at `C` 0.01. Intervals resample
+recording hours.
+
+| Scored on | Without | With | Change | 95% interval |
+| --- | ---: | ---: | ---: | ---: |
+| All 303 clips | 0.490 | 0.497 | +0.006 | -0.010 to 0.023 |
+| 176 clips from 05:00 to 14:59 UTC | 0.458 | 0.459 | +0.002 | -0.025 to 0.025 |
+
+Night feeding is weak with or without them. The model finds about a third of
+the 10 labeled night meals, against two thirds of all 52 meals. The labels and
+script are in `notes/night-train/`. The clips are not in the Pi's `labels.json`.
+
 ## Empty frames counted as behavior (December 23)
 
 The hourly activity log gave a state to every second, even with no rabbit in

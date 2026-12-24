@@ -6,6 +6,7 @@ rollout notes are in the [detector and camera log](detector-log.md).
 ## Resume here (2026-12-23)
 
 - [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
+- [ ] Label the 40 clips in `notes/active-review/`, picked for likely feeding, grooming and movement, then rerun the [paired comparison](detector-log.md#training-on-the-40-night-clips).
 - [ ] Review the provisional [December 20 boxes](detector-log.md#dim-and-tray-on-december-20-utc), starting with frames 15 and 35.
 
 ### Current state
