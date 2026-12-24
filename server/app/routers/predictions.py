@@ -60,14 +60,19 @@ async def log_activity(label: str, seconds: float, motion: float, seen: float | 
     if now - saved_at < SAVE_SECONDS:
         return
     saved_at = now
-    pending, unsaved = unsaved, {}
     ACTIVITY.mkdir(exist_ok=True)
+    pending, unsaved = unsaved, {}
     for day, hours in pending.items():
         def merge(saved, hours=hours):
             for hour, row in hours.items():
                 add_hour(saved, hour, row)
             return saved
-        await create_store(ACTIVITY, f"{day}.json", {}).update(merge)
+        try:
+            await create_store(ACTIVITY, f"{day}.json", {}).update(merge)
+        except Exception as err:
+            # Put the day back for the next save, beside anything added meanwhile.
+            print(f"predictions: could not save activity for {day}, will retry: {err}")
+            merge(unsaved.setdefault(day, {}))
 
 
 @router.post("")

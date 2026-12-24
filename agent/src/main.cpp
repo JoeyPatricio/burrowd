@@ -172,7 +172,6 @@ public:
           live_client_(config_.server_url, config_.token),
           clips_client_(config_.server_url, config_.token),
           clips_(ClipOptions{.seg_dir = config_.seg_dir,
-                             .segment_max_age_sec = config_.segment_secs * 2.5,
                              .clip_segment_secs = static_cast<double>(config_.clip_segment_secs)},
                  clips_client_) {}
 
@@ -183,26 +182,18 @@ public:
         log("✓ AGENT_TOKEN verified");
         load_models();
 
-        json state;
-        try {
-            state = client_.get("/api/monitor").json();
-        } catch (const std::exception&) {
-            state = {{"enabled", true}};
+        const auto state = read_monitor_state();
+        if (!state) {
+            log("⚠ Monitor state unavailable — camera idle until the server returns it");
+            return;
         }
-        paused_ = true;
-        apply_monitor_state(state);
+        apply_monitor_state(*state);
         if (paused_) log("⏸ Monitoring is OFF — camera idle until enabled from dashboard");
     }
 
     void poll_monitor_loop(std::stop_token stop) {
         while (sleep_for(stop, 5)) {
-            json state;
-            try {
-                state = client_.get("/api/monitor").json();
-            } catch (const std::exception&) {
-                continue;  // server unreachable: keep current state
-            }
-            apply_monitor_state(state);
+            if (const auto state = read_monitor_state()) apply_monitor_state(*state);
         }
     }
 
@@ -303,7 +294,6 @@ private:
         // Clipping Mode's cadence only takes effect across a restart.
         const bool clipping = loop_->clipping();
         const int segment_secs = clipping ? config_.clip_segment_secs : config_.segment_secs;
-        clips_.set_timing(segment_secs * 2.5, config_.clip_segment_secs);
         auto capture = std::make_unique<FfmpegCapture>(
             CaptureConfig{
                 .ffmpeg_path = config_.ffmpeg_path,
@@ -332,8 +322,22 @@ private:
         capture->stop_and_wait();  // shutdown began while this one started
     }
 
+    // Empty when the server is unreachable or can't read its own state. The
+    // caller then keeps the current state.
+    std::optional<json> read_monitor_state() {
+        try {
+            const HttpResponse r = client_.get("/api/monitor");
+            if (r.status != 200) return std::nullopt;
+            json state = r.json();
+            if (!state.at("enabled").is_boolean()) return std::nullopt;
+            return state;
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
     void apply_monitor_state(const json& state) {
-        const bool enabled = state.value("enabled", true);
+        const bool enabled = state.at("enabled").get<bool>();
         const bool clipping = state.value("clipping", false);
         const bool mode_changed = clipping != loop_->clipping();
         const bool stopping = !enabled && !paused_;
@@ -394,12 +398,15 @@ private:
         const bool dry_run = loop_->dry_run();
 
         // Select the active segment before telemetry can block on the network.
-        if (d.action == "motion_capture" || d.action == "periodic" ||
+        if (d.action == "alert" || d.action == "motion_capture" || d.action == "periodic" ||
             (d.action == "clip" && !dry_run)) {
             try {
-                clips_.queue_clip(m.level, d.action == "clip"       ? "clipping"
-                                           : d.action == "periodic" ? "periodic"
-                                                                    : "motion");
+                if (d.action == "alert")
+                    clips_.queue_alert(m.level, *d.alert);
+                else
+                    clips_.queue_clip(m.level, d.action == "clip"       ? "clipping"
+                                               : d.action == "periodic" ? "periodic"
+                                                                        : "motion");
             } catch (const std::exception& err) {
                 log(std::string("  clip error: ") + err.what());
             }
@@ -450,14 +457,6 @@ private:
             } catch (const std::exception&) {
             }
         }
-
-        if (d.action == "alert") {
-            try {
-                clips_.upload_and_alert(*d.alert, now_seconds());
-            } catch (const std::exception& err) {
-                log(std::string("  alert error: ") + err.what());
-            }
-        }
     }
 
     Config config_;
@@ -478,7 +477,7 @@ private:
     std::mutex capture_mu_;
     std::unique_ptr<FfmpegCapture> capture_;
     bool shutting_down_ = false;  // guarded by capture_mu_
-    bool paused_ = false;         // monitor thread only
+    bool paused_ = true;          // monitor thread only
 };
 
 }  // namespace

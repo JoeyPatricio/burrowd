@@ -19,9 +19,10 @@ from app.auth import is_authed
 from app.config import RECORDINGS_DIR, SEGMENTS_DIR
 from app.lib.clip_budget import recordings_usage
 from app.lib.iso_time import filename_timestamp, to_iso_millis
+from app.lib.label_store import clear_label
 from app.lib.list_highlights import list_highlights
 from app.lib.recording_name import is_recording_filename
-from app.routers.monitor import read_monitor_state, stop_clipping
+from app.routers.monitor import DEFAULTS, read_monitor_state, stop_clipping
 
 router = APIRouter()
 
@@ -86,7 +87,11 @@ def _save_upload(src, dest: Path) -> os.stat_result:
 
 
 async def _current_usage() -> dict:
-    state = await read_monitor_state()
+    try:
+        state = await read_monitor_state()
+    except (OSError, ValueError) as err:
+        print(f"recordings: cannot read monitor.json, using the default budgets: {err}")
+        state = DEFAULTS
     return await recordings_usage(
         recordings_dir=RECORDINGS_DIR,
         max_unlabeled=int(state.get("clippingMaxUnlabeled") or 0),
@@ -203,10 +208,20 @@ async def delete_recording(filename: str):
     if not is_recording_filename(filename):
         return JSONResponse(status_code=400, content={"error": "Invalid filename"})
     filepath = RECORDINGS_DIR / filename
+    found = True
     try:
         filepath.unlink()
-        return {"deleted": filename}
     except FileNotFoundError:
-        return JSONResponse(status_code=404, content={"error": "File not found"})
+        found = False
     except OSError as err:
         return JSONResponse(status_code=500, content={"error": "Failed to delete", "detail": str(err)})
+    # A label without its clip stops training. Clear it for a missing file too,
+    # so a retry finishes a delete that failed here.
+    try:
+        await clear_label(filename)
+    except (OSError, ValueError) as err:
+        error = "Recording deleted, but its label was not" if found else "File not found, and its label was not deleted"
+        return JSONResponse(status_code=500, content={"error": error, "detail": str(err)})
+    if not found:
+        return JSONResponse(status_code=404, content={"error": "File not found"})
+    return {"deleted": filename}

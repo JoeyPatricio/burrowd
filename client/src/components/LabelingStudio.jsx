@@ -93,6 +93,9 @@ function DefinitionPanel({ code }) {
 // ethogram change is a one-line edit in labels.js rather than a dozen here.
 const ACCEPTED_EXTENSIONS = ".mp4,.mov,.avi,.mkv,.webm,.m4v";
 
+// MAX_FILES in server/app/routers/import_clips.py. The server drops the rest.
+const IMPORT_BATCH_SIZE = 20;
+
 // ── Import Panel ────────────────────────────────────────────────────────────
 function ImportPanel({ onImportDone }) {
   const [dragging, setDragging] = useState(false);
@@ -108,11 +111,15 @@ function ImportPanel({ onImportDone }) {
         /\.(mp4|mov|avi|mkv|webm|m4v)$/i.test(f.name),
     );
     setFiles((prev) => {
-      const existingNames = new Set(prev.map((e) => e.file.name));
-      const newEntries = videoFiles
-        .filter((f) => !existingNames.has(f.name))
-        .map((f) => ({ file: f, status: "pending", detail: "" }));
-      return [...prev, ...newEntries];
+      const keptNames = new Set(
+        prev.filter((e) => e.status !== "error").map((e) => e.file.name),
+      );
+      const added = videoFiles.filter((f) => !keptNames.has(f.name));
+      const addedNames = new Set(added.map((f) => f.name));
+      return [
+        ...prev.filter((e) => !addedNames.has(e.file.name)),
+        ...added.map((f) => ({ file: f, status: "pending", detail: "" })),
+      ];
     });
   };
 
@@ -125,24 +132,10 @@ function ImportPanel({ onImportDone }) {
   const removeFile = (name) =>
     setFiles((prev) => prev.filter((e) => e.file.name !== name));
 
-  const upload = async () => {
-    if (uploading) return;
-    // Take the pending entries from the CURRENT state, not from what setFiles is
-    // about to produce: the state update below has not committed yet, so reading
-    // `files` back for status 'converting' would match nothing and upload nothing.
-    const pending = files.filter((e) => e.status === "pending");
-    if (pending.length === 0) return;
-    setUploading(true);
-
-    setFiles((prev) =>
-      prev.map((e) =>
-        e.status === "pending" ? { ...e, status: "converting" } : e,
-      ),
-    );
-
+  const uploadBatch = async (batch) => {
     const formData = new FormData();
-    pending.forEach((e) => formData.append("videos", e.file));
-    const sent = new Set(pending.map((e) => e.file.name));
+    batch.forEach((e) => formData.append("videos", e.file));
+    const sent = new Set(batch.map((e) => e.file.name));
 
     try {
       const res = await fetch("/api/import", {
@@ -164,8 +157,6 @@ function ImportPanel({ onImportDone }) {
           return { ...e, status: result.status, detail: result.detail || "" };
         }),
       );
-
-      onImportDone();
     } catch (err) {
       setFiles((prev) =>
         prev.map((e) =>
@@ -174,9 +165,29 @@ function ImportPanel({ onImportDone }) {
             : e,
         ),
       );
-    } finally {
-      setUploading(false);
     }
+  };
+
+  const upload = async () => {
+    if (uploading) return;
+    // Take the pending entries from the CURRENT state, not from what setFiles is
+    // about to produce: the state update below has not committed yet, so reading
+    // `files` back for status 'converting' would match nothing and upload nothing.
+    const pending = files.filter((e) => e.status === "pending");
+    if (pending.length === 0) return;
+    setUploading(true);
+
+    setFiles((prev) =>
+      prev.map((e) =>
+        e.status === "pending" ? { ...e, status: "converting" } : e,
+      ),
+    );
+
+    for (let i = 0; i < pending.length; i += IMPORT_BATCH_SIZE) {
+      await uploadBatch(pending.slice(i, i + IMPORT_BATCH_SIZE));
+    }
+    setUploading(false);
+    onImportDone();
   };
 
   const clearDone = () =>
@@ -209,7 +220,7 @@ function ImportPanel({ onImportDone }) {
               Drop video files here or click to browse
             </p>
             <p className="drop-sub">
-              Up to 20 files · 500 MB each · ffmpeg converts automatically
+              Up to 500 MB each · ffmpeg converts automatically
             </p>
             <input
               ref={inputRef}
@@ -217,7 +228,11 @@ function ImportPanel({ onImportDone }) {
               multiple
               accept={ACCEPTED_EXTENSIONS}
               style={{ display: "none" }}
-              onChange={(e) => addFiles(e.target.files)}
+              onChange={(e) => {
+                addFiles(e.target.files);
+                // Otherwise picking the same file again fires no change event.
+                e.target.value = "";
+              }}
             />
           </div>
 
@@ -246,7 +261,7 @@ function ImportPanel({ onImportDone }) {
                       failed
                     </span>
                   )}
-                  {status === "pending" && (
+                  {(status === "pending" || status === "error") && (
                     <button
                       className="import-file-remove"
                       onClick={() => removeFile(file.name)}
@@ -557,10 +572,11 @@ export default function LabelingStudio() {
   // labels.json. Shown as coded, badged, and left out of the per-class counts,
   // which exist to surface thin classes in the CV pool.
   const [holdoutClips, setHoldoutClips] = useState({});
-  const [index, setIndex] = useState(0);
+  const [storedIndex, setIndex] = useState(0);
   const [filter, setFilter] = useState("all"); // 'all' | 'unlabeled' | 'uncertain' | <one of ALL_CODES>
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [openMenu, setOpenMenu] = useState(null); // filename of open three-dot menu
   const [coder, setCoder] = useState(loadCoder);
   const [hoverCode, setHoverCode] = useState(null); // label button under the pointer, for the definition panel
@@ -598,6 +614,10 @@ export default function LabelingStudio() {
       fetch("/api/recordings"),
       fetch("/api/labels"),
     ]);
+    if (recRes.status === 401 || labRes.status === 401)
+      throw new Error("Your session expired. Reload and log in again.");
+    const failed = [recRes, labRes].find((res) => !res.ok);
+    if (failed) throw new Error(`HTTP ${failed.status}`);
     const recData = await recRes.json();
     const labData = await labRes.json();
     setRecordings(recData.recordings || []);
@@ -608,26 +628,19 @@ export default function LabelingStudio() {
   }, []);
 
   const loadData = useCallback(async () => {
+    setLoadError("");
     try {
       await fetchAll();
+      setLoaded(true);
     } catch (err) {
       console.error("Failed to load labeling data:", err);
+      setLoadError(err.message);
     }
   }, [fetchAll]);
 
   useEffect(() => {
-    async function load() {
-      setLoading(true);
-      try {
-        await fetchAll();
-      } catch (err) {
-        console.error("Failed to load labeling data:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, [fetchAll]);
+    loadData();
+  }, [loadData]);
 
   const loadReliability = useCallback(async () => {
     try {
@@ -681,6 +694,9 @@ export default function LabelingStudio() {
     });
   }
 
+  // The list can shrink under the stored index. Clamp before anything reads it.
+  const index = Math.max(0, Math.min(storedIndex, filtered.length - 1));
+  if (index !== storedIndex) setIndex(index);
   const current = filtered[index] || null;
 
   // Reset index when the list changes meaning
@@ -937,6 +953,7 @@ export default function LabelingStudio() {
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (review || e.target.closest("input, button, select, summary, dialog")) return;
       const byKey = KEY_TO_LABEL[e.key];
       if (byKey) applyLabel(byKey);
@@ -991,10 +1008,17 @@ export default function LabelingStudio() {
     totalCount > 0 ? Math.round((labeledCount / totalCount) * 100) : 0;
   const maxCount = Math.max(1, ...ALL_CODES.map((id) => counts[id]));
 
-  if (loading) {
+  const loadAlert = loadError && (
+    <p role="alert">
+      Couldn’t {loaded ? "refresh" : "load"} clips: {loadError}{" "}
+      <button className="camera-btn" onClick={loadData}>Retry</button>
+    </p>
+  );
+
+  if (!loaded) {
     return (
       <div className="studio-loading">
-        <p>Loading clips…</p>
+        {loadAlert || <p>Loading clips…</p>}
         <style>{`.studio-loading { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; min-height:400px; color:var(--text-muted); font-size:14px; }`}</style>
       </div>
     );
@@ -1003,11 +1027,13 @@ export default function LabelingStudio() {
   if (recordings.length === 0) {
     return (
       <div className="studio-empty">
+        {loadAlert}
         <p>No recordings to label yet.</p>
         <p className="sub">
           Record clips from the Camera tab, or import footage below.
         </p>
-        <ImportPanel onImportDone={loadData} />
+        {/* Same key as in the studio below, so import results survive the switch. */}
+        <ImportPanel key="import" onImportDone={loadData} />
         <style>{`
           .studio-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-height:400px; color:var(--text-muted); }
           .studio-empty > span { font-size:48px; }
@@ -1028,7 +1054,8 @@ export default function LabelingStudio() {
 
   return (
     <div className="studio">
-      {!reliabilityMode && <ImportPanel onImportDone={loadData} />}
+      {loadAlert}
+      {!reliabilityMode && <ImportPanel key="import" onImportDone={loadData} />}
 
       {/* ── Progress header ─────────────────────────────────────────────── */}
       <div className="studio-header">

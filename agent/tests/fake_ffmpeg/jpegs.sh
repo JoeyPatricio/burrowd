@@ -8,6 +8,7 @@ sleep 0.2
 printf '\330BB\377' >&3
 sleep 0.2
 printf '\331' >&3
+sleep 0.2
 printf 'junk' >&3
 printf '\377\330' >&3
 head -c 2621440 /dev/zero >&3

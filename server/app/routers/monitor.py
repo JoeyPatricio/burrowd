@@ -12,7 +12,8 @@ from app.auth import is_authed
 from app.config import CLIPPING_MAX_UNLABELED, CLIPPING_MIN_FREE_GB, DATA_DIR
 from app.lib.json_store import create_store
 
-_store = create_store(DATA_DIR, "monitor.json", {})
+# guard_wipe so a truncated file reads as corrupt instead of as the defaults.
+_store = create_store(DATA_DIR, "monitor.json", {}, guard_wipe=True)
 
 # Raw motion levels that each 1-10 sensitivity preset maps to. motion["level"]
 # is the percentage of pooled cells that changed (shared/motion.py), nominally
@@ -53,10 +54,12 @@ router = APIRouter()
 
 
 async def read_monitor_state() -> dict:
-    try:
-        return {**DEFAULTS, **(await _store.read())}
-    except Exception:
-        return dict(DEFAULTS)
+    """Raises OSError or ValueError on an unreadable file. Defaults there would
+    turn a disabled camera back on."""
+    state = await _store.read()
+    if not isinstance(state, dict):
+        raise ValueError("monitor.json must contain an object")
+    return {**DEFAULTS, **state}
 
 
 @router.get("")
@@ -64,7 +67,11 @@ async def read_monitor_state() -> dict:
 async def get_monitor(request: Request):
     """Public — the demo page shows online/offline anyway — but only the two
     public fields unless the caller is the admin or the agent."""
-    state = await read_monitor_state()
+    try:
+        state = await read_monitor_state()
+    except (OSError, ValueError) as err:
+        print(f"monitor: cannot read monitor.json: {err}")
+        return JSONResponse(status_code=500, content={"error": "Failed to read monitor state"})
     if not is_authed(request):
         return {k: state[k] for k in PUBLIC_FIELDS}
     return state
@@ -140,5 +147,5 @@ async def stop_clipping(reason: str) -> None:
 
     try:
         await _store.update(mutate)
-    except Exception:
-        pass
+    except Exception as err:
+        print(f"monitor: could not stop clipping ({reason}): {err}")

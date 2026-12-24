@@ -46,7 +46,8 @@ public:
     // arrive while it runs are dropped except the newest. demuxed_at is when
     // the reader finished the frame.
     using FrameHandler = std::function<void(CameraFrame frame, Clock::time_point demuxed_at)>;
-    // Runs on the live-view thread, once per complete JPEG from fd 3.
+    // Runs on the live-view sender thread, one call at a time. JPEGs from fd 3
+    // that arrive while it runs are dropped except the newest.
     using JpegHandler = std::function<void(std::string jpeg)>;
 
     FfmpegCapture(CaptureConfig config, FrameHandler on_frame, JpegHandler on_jpeg,
@@ -61,8 +62,8 @@ public:
     void start();
 
     // Pause: SIGTERM ffmpeg, SIGKILL after stop_timeout, reap, then join every
-    // thread including a frame handler that is mid-call. No restart follows.
-    // Safe to call more than once and while start() is running.
+    // thread including a frame or JPEG handler that is mid-call. No restart
+    // follows. Safe to call more than once and while start() is running.
     void stop_and_wait();
 
     std::uint64_t frames_dropped() const;

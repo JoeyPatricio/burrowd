@@ -62,7 +62,11 @@ async def _convert_to_webm(input_path, output_path) -> None:
     proc = await asyncio.create_subprocess_exec(
         *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-    _, stderr = await proc.communicate()
+    try:
+        _, stderr = await proc.communicate()
+    finally:
+        if proc.returncode is None:  # cancelled
+            proc.kill()
     if proc.returncode != 0:
         raise RuntimeError(stderr.decode(errors="replace")[-500:])
 
@@ -88,6 +92,8 @@ async def import_clips(videos: list[UploadFile]):
         tmp_path = TMP_DIR / f"upload-{filename_timestamp()}-{_random_suffix()}"
         out_name = f"recording-import-{filename_timestamp()}-{_random_suffix()}.webm"
         out_path = RECORDINGS_DIR / out_name
+        # Converted here first, so a failure never leaves a partial recording.
+        converted_path = TMP_DIR / out_name
 
         try:
             size = 0
@@ -101,14 +107,16 @@ async def import_clips(videos: list[UploadFile]):
             if file.content_type == "video/webm":
                 tmp_path.replace(out_path)
             else:
-                await _convert_to_webm(tmp_path, out_path)
-                tmp_path.unlink(missing_ok=True)
+                await _convert_to_webm(tmp_path, converted_path)
+                converted_path.replace(out_path)
 
             stat = out_path.stat()
             results.append({"filename": out_name, "size": stat.st_size, "original": original_name, "status": "ok"})
         except Exception as err:
-            tmp_path.unlink(missing_ok=True)
             results.append({"original": original_name, "status": "error", "detail": str(err)})
+        finally:
+            tmp_path.unlink(missing_ok=True)
+            converted_path.unlink(missing_ok=True)
 
     failed = [r for r in results if r["status"] == "error"]
     status_code = 500 if failed and len(failed) == len(results) else 200

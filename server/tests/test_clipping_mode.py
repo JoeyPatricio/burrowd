@@ -17,11 +17,14 @@ import sys
 import tempfile
 from itertools import pairwise
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.lib import clip_budget
+from app.lib.json_store import create_store
 from app.routers import monitor as mon
+from app.routers import notify
 from app.routers import recordings as rec
 from tests.checks import check, finish
 
@@ -307,7 +310,10 @@ async def test_public_monitor_hides_the_harvest_config() -> None:
         cookies: dict = {}
 
     saved = mon.is_authed
+    saved_store = mon._store
+    tmp = Path(tempfile.mkdtemp(prefix="bunnymonitor-"))
     try:
+        mon._store = create_store(tmp, "monitor.json", {}, guard_wipe=saved_store.guard_wipe)
         mon.is_authed = lambda request: False
         public = await mon.get_monitor(FakeRequest())
         check("public callers see only the two public fields",
@@ -320,8 +326,24 @@ async def test_public_monitor_hides_the_harvest_config() -> None:
         check("authed callers see the clipping config",
               "clipping" in private and "clippingMotionThreshold" in private,
               str(sorted(private)))
+        check("a missing monitor.json gives the defaults", private == mon.DEFAULTS, str(private))
+
+        for text in ("{broken", "", "[]"):
+            mon._store.path.write_text(text)
+            res = await mon.get_monitor(FakeRequest())
+            check(f"monitor.json holding {text!r} is a 500, not enabled",
+                  getattr(res, "status_code", None) == 500 and b"enabled" not in res.body, str(res))
+        gate = await notify.alert_gate("feeding")
+        check("unreadable settings refuse email alerts", gate["allow"] is False and "unreadable" in gate["reason"], str(gate))
+        with patch.object(rec, "RECORDINGS_DIR", tmp / "recordings"):
+            usage = await rec._current_usage()
+        check("unreadable settings keep the default budgets",
+              usage["maxUnlabeled"] == mon.CLIPPING_MAX_UNLABELED
+              and usage["minFreeBytes"] == int(mon.CLIPPING_MIN_FREE_GB * clip_budget.GB), str(usage))
     finally:
         mon.is_authed = saved
+        mon._store = saved_store
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 async def main_async() -> None:

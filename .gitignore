@@ -33,6 +33,8 @@ data/approved_highlights.json*
 data/heatmaps/
 data/activity/
 data/zones.view*
+data/zones.json*
+data/visit-reviews.json*
 data/outages.json*
 data/camera-seen
 

@@ -182,6 +182,31 @@ TEST_CASE("JPEGs on fd 3 reach the handler intact") {
                                                  "CC\xFF\xD9"});
 }
 
+TEST_CASE("a slow JPEG handler does not stall ffmpeg and gets the newest JPEG") {
+    TempDir tmp;
+    Seen seen;
+    std::atomic<bool> stalled = false;
+    FfmpegCapture capture(
+        fake_config("jpegs_then_frame.sh", tmp.path), seen.on_frame(),
+        [&](std::string bytes) {
+            // The raw frame only comes once every JPEG has been written.
+            if (!eventually([&] { return seen.frame_count() == 1; })) stalled = true;
+            seen.jpeg(std::move(bytes));
+        },
+        kFast);
+    capture.start();
+    const std::string last = "\xFF\xD8last\xFF\xD9";
+    CHECK(eventually(
+        [&] {
+            std::lock_guard lock(seen.mu);
+            return !seen.jpegs.empty() && seen.jpegs.back() == last;
+        },
+        10s));
+    capture.stop_and_wait();
+    CHECK_FALSE(stalled);
+    CHECK(seen.jpegs.size() < 4);
+}
+
 TEST_CASE("fd 3 reaches the child when the pipe's write end is fd 3 in the parent") {
     // With stdin closed and fd 3 free, the first pipe start() creates (the
     // fd-3 pipe) lands on fds 0 and 3, so the child needs dup2(3, 3).

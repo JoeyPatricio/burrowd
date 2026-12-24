@@ -38,7 +38,8 @@ from shared.labels import NON_HIGHLIGHT
 
 _start_time = _time.time()
 
-app = FastAPI()
+# No schema also means no /docs or /redoc. All three would be public.
+app = FastAPI(openapi_url=None)
 app.state.limiter = public_limiter
 
 

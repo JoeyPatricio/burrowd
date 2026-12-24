@@ -266,9 +266,13 @@ Then, depending on what changed:
 Before a training run, from the repo root on the workstation:
 
 ```bash
-deploy/pi/pull-data.sh <user>@<pi>     # or set BURROWD_PI=<user>@<pi>
+deploy/pi/pull-data.sh <user>@<pi> <cutoff>
 ```
+
+`<cutoff>` is the date in the Pi's `HOLDOUT_CUTOFF`. Clips from that UTC day on
+and their labels stay on the Pi. If its checkout is not `/opt/burrowd`, set
+`BURROWD_PI_ROOT`.
 
 It copies the Pi's `data/` one way, keeping mtimes. The Pi's labels replace
 the workstation's, and nothing on the workstation is deleted. `data/.env`,
-sessions, and segments stay on the Pi.
+sessions, segments and the heatmap cache stay on the Pi.

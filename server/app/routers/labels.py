@@ -18,6 +18,7 @@ from app.auth import is_authed
 from app.config import MODELS_ONNX_DIR, RECORDINGS_DIR
 from app.lib import holdout
 from app.lib.label_store import (
+    clear_label,
     read_auto_labels,
     read_holdout_labels,
     read_label_meta,
@@ -390,19 +391,7 @@ async def delete_label(filename: str):
     if not is_recording_filename(filename):
         return JSONResponse(status_code=400, content={"error": "Invalid filename"})
     try:
-        await update_labels(lambda labels: {k: v for k, v in labels.items() if k != filename})
-        held = await read_holdout_labels()
-        if filename in held:
-            await update_holdout_labels(lambda h: {k: v for k, v in h.items() if k != filename})
-        try:
-            await update_auto_labels(lambda auto: {k: v for k, v in auto.items() if k != filename})
-        except Exception:
-            pass
-        # Provenance describes a label that no longer exists.
-        try:
-            await update_label_meta(lambda meta: {k: v for k, v in meta.items() if k != filename})
-        except Exception as err:
-            log.warning("labels.meta.json not cleared for %s: %s", filename, err)
+        await clear_label(filename)
         return {"deleted": filename}
     except Exception as err:
         return JSONResponse(status_code=500, content={"error": "Failed to delete label", "detail": str(err)})

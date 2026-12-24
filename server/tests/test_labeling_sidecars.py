@@ -34,6 +34,7 @@ from app.lib import backup_labels, label_store
 from app.lib.reliability_sample import SAMPLE_FRACTION, draw_sample, sample_size
 from app.main import app
 from app.routers import labels as labels_router
+from app.routers import recordings as recordings_router
 from shared.labels import ETHOGRAM_VERSION
 from tests.checks import check, finish
 
@@ -124,6 +125,36 @@ def test_uncertain_flag(client: TestClient) -> None:
 
         res = client.post("/api/labels/meta/notes.txt", json={"uncertain": True})
         check("flag rejects a non-recording filename", res.status_code == 400, f"got {res.status_code}")
+
+
+def test_delete_recording_clears_label(client: TestClient) -> None:
+    """Deleting a recording also deletes its label, which would stop training."""
+    with sandbox() as tmp, logged_in(), patch.object(recordings_router, "RECORDINGS_DIR", tmp / "recordings"):
+        fn, other, broken = CLIPS[:3]
+        for name in (fn, other, broken):
+            client.post(f"/api/labels/{name}", json={"label": "grooming"})
+        client.post(f"/api/labels/{fn}/suggest", json={"label": "grooming"})
+        (tmp / "labels.holdout.json").write_text(json.dumps({fn: "grooming", other: "grooming"}))
+        (tmp / "labels.reliability.json").write_text(json.dumps({fn: {"label": "grooming"}}))
+
+        codes = [client.delete(f"/api/{kind}/{fn}").status_code for kind in ("recordings", "labels")]
+        check("recording delete then label delete both succeed", codes == [200, 200], str(codes))
+        left = [name for name in ("labels.json", "labels.holdout.json", "autolabels.json", "labels.meta.json")
+                if fn in read(tmp, name)]
+        check("no label, suggestion or meta is left", not left, str(left))
+        check("other clips keep their labels",
+              other in read(tmp, "labels.json") and other in read(tmp, "labels.holdout.json"))
+        check("re-codes are untouched", fn in read(tmp, "labels.reliability.json"))
+
+        before = (tmp / "labels.json").stat().st_mtime_ns
+        client.delete(f"/api/labels/{fn}")
+        check("a missing label writes nothing", (tmp / "labels.json").stat().st_mtime_ns == before)
+
+        with patch("app.lib.json_store.os.replace", side_effect=OSError("disk error")):
+            res = client.delete(f"/api/recordings/{broken}")
+        check("failed label cleanup is reported", res.status_code == 500 and "label" in res.json()["error"], res.text)
+        res = client.delete(f"/api/recordings/{broken}")
+        check("a retry clears the label", res.status_code == 404 and broken not in read(tmp, "labels.json"), res.text)
 
 
 def test_guard_wipe() -> None:
@@ -311,6 +342,7 @@ def main() -> None:
     for fn, needs_client in (
         (test_meta_round_trip, True),
         (test_uncertain_flag, True),
+        (test_delete_recording_clears_label, True),
         (test_guard_wipe, False),
         (test_sample_is_deterministic, False),
         (test_sample_route, True),

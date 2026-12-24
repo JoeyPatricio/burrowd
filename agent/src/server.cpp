@@ -123,47 +123,22 @@ std::vector<SegmentInfo> segments_by_mtime(const std::filesystem::path& dir) {
 }
 
 Clips::Clips(ClipOptions o, ServerClient& c) : options_(std::move(o)), client_(c) {}
-void Clips::set_timing(double age, double secs) {
-    std::lock_guard lock(mu_);
-    options_.segment_max_age_sec = age;
-    options_.clip_segment_secs = secs;
-}
 
-std::optional<std::string> Clips::upload_segment(std::optional<std::string> name,
-                                                 const std::optional<std::string>& source,
-                                                 double now) {
-    if (!name) {
-        auto segs = segments_by_mtime(options_.seg_dir);
-        if (segs.size() >= 2) {
-            const auto& s = segs[segs.size() - 2];
-            double age;
-            {
-                std::lock_guard lock(mu_);
-                age = options_.segment_max_age_sec;
-            }
-            if (now - s.mtime > age)
-                log("  (latest finished segment " + s.name + " is stale — skipping upload)");
-            else
-                name = s.name;
-        }
-    }
-    if (!name) {
-        log("  (no finished segment yet — skipping upload)");
-        return {};
-    }
-    std::ifstream in(options_.seg_dir / *name, std::ios::binary);
+std::optional<std::string> Clips::upload_segment(const std::string& name,
+                                                 const std::optional<std::string>& source) {
+    std::ifstream in(options_.seg_dir / name, std::ios::binary);
     if (!in) {
-        log("  segment " + *name + " unreadable (" + std::strerror(errno) + ") — skipping upload");
+        log("  segment " + name + " unreadable (" + std::strerror(errno) + ") — skipping upload");
         return {};
     }
     std::ostringstream data;
     data << in.rdbuf();
     if (in.bad()) {
-        log("  segment " + *name + " unreadable (read error) — skipping upload");
+        log("  segment " + name + " unreadable (read error) — skipping upload");
         return {};
     }
     if (data.view().empty()) {
-        log("  empty segment " + *name + " skipped");
+        log("  empty segment " + name + " skipped");
         return {};
     }
     auto r = client_.post_recording(data.str(), source);
@@ -193,18 +168,16 @@ std::optional<std::string> Clips::upload_segment(std::optional<std::string> name
     return r.json().at("filename").get<std::string>();
 }
 
-void Clips::upload_and_alert(const Alert& a, double now) {
-    auto f = upload_segment({}, {}, now);
-    if (!f) return;
-    log("  ↑ Uploaded clip " + *f + " → suggested " + a.label + " (review in Label Studio)");
+void Clips::send_alert(const Alert& a, const std::string& f) {
+    log("  ↑ Uploaded clip " + f + " → suggested " + a.label + " (review in Label Studio)");
     try {
-        client_.post_json("/api/labels/" + *f + "/suggest", {{"label", a.label}});
+        client_.post_json("/api/labels/" + f + "/suggest", {{"label", a.label}});
     } catch (const std::exception&) {
     }  // Suggestions are best effort.
     auto result =
         client_
             .post_json("/api/notify",
-                       {{"label", a.label}, {"confidence", a.confidence}, {"filename", *f}})
+                       {{"label", a.label}, {"confidence", a.confidence}, {"filename", f}})
             .json();
     auto reason = result.value("reason", nlohmann::json());
     if (!truthy(reason)) reason = result.value("error", nlohmann::json());
@@ -212,7 +185,11 @@ void Clips::upload_and_alert(const Alert& a, double now) {
         (truthy(result.value("sent", nlohmann::json())) ? "sent" : display(reason)));
 }
 
-void Clips::queue_clip(double m, std::string source) {
+void Clips::queue_clip(double m, std::string source) { queue_segment(m, std::move(source), {}); }
+
+void Clips::queue_alert(double m, const Alert& a) { queue_segment(m, {}, a); }
+
+void Clips::queue_segment(double m, std::optional<std::string> source, std::optional<Alert> alert) {
     auto segs = segments_by_mtime(options_.seg_dir);
     if (segs.empty()) {
         log("  (no segment being written yet — skipping clip)");
@@ -220,13 +197,22 @@ void Clips::queue_clip(double m, std::string source) {
     }
     const auto& s = segs.back();
     std::lock_guard lock(mu_);
-    if (std::any_of(pending_.begin(), pending_.end(),
-                    [&](const auto& p) { return p.name == s.name; }))
+    auto queued = std::find_if(pending_.begin(), pending_.end(),
+                               [&](const auto& p) { return p.name == s.name; });
+    if (queued != pending_.end()) {
+        if (alert && !queued->alert) {
+            queued->source.reset();
+            queued->alert = std::move(alert);
+        }
         return;
+    }
     auto key = std::pair{s.name, rounded(s.mtime)};
-    if (std::find(clipped_.begin(), clipped_.end(), key) != clipped_.end()) return;
-    pending_.push_back({s.name, std::move(source), m, next_pending_id_++});
-    log("  ⧗ Clip queued (motion=" + motion_text(m) + ") — waiting for " + s.name + " to close");
+    // An alert goes out even if its segment closed and uploaded just now.
+    if (!alert && std::find(clipped_.begin(), clipped_.end(), key) != clipped_.end()) return;
+    const std::string kind = alert ? "Alert" : "Clip";
+    pending_.push_back({s.name, std::move(source), m, next_pending_id_++, std::move(alert)});
+    log("  ⧗ " + kind + " queued (motion=" + motion_text(m) + ") — waiting for " + s.name +
+        " to close");
 }
 
 void Clips::drain_once(double now) {
@@ -239,7 +225,7 @@ void Clips::drain_once(double now) {
         settle = options_.clip_segment_secs * 1.5;
     }
     auto segs = segments_by_mtime(options_.seg_dir);
-    for (const auto& p : pending) {
+    for (auto& p : pending) {
         auto s =
             std::find_if(segs.begin(), segs.end(), [&](const auto& s) { return s.name == p.name; });
         bool vanished = s == segs.end();
@@ -254,7 +240,9 @@ void Clips::drain_once(double now) {
                                       [&](const auto& e) { return e.id == p.id; });
             if (entry == pending_.end()) continue;
             // Consume before network I/O. Failed uploads stay consumed, while
-            // clips queued during this pass retain their own identities.
+            // clips queued during this pass retain their own identities. Take
+            // the live entry: an alert may have joined it since the snapshot.
+            p = std::move(*entry);
             pending_.erase(entry);
             if (!vanished) clipped_.emplace_back(p.name, rounded(s->mtime));
         }
@@ -263,8 +251,10 @@ void Clips::drain_once(double now) {
             continue;
         }
         try {
-            auto f = upload_segment(p.name, p.source, now);
-            if (f)
+            auto f = upload_segment(p.name, p.source);
+            if (f && p.alert)
+                send_alert(*p.alert, *f);
+            else if (f)
                 log("  ↑ Clip " + *f + " saved unlabeled (motion=" + motion_text(p.motion) +
                     ") — review in Label Studio");
         } catch (const std::exception& e) {
@@ -286,7 +276,9 @@ void Clips::prune(double now, double age) {
 
 void Clips::clear_queue() {
     std::lock_guard lock(mu_);
-    pending_.clear();
+    // The restarted ffmpeg's first segment closes an alert's segment, so the
+    // alert can still go out.
+    std::erase_if(pending_, [](const auto& p) { return !p.alert; });
     clipped_.clear();
 }
 

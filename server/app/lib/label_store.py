@@ -1,6 +1,10 @@
 """Port of server/lib/labelStore.js."""
+import logging
+
 from app.config import DATA_DIR
 from app.lib.json_store import create_store
+
+log = logging.getLogger(__name__)
 
 # Human-confirmed labels — the ONLY source of training data. guard_wipe on so a
 # bug can't shrink the whole training set to empty in one write.
@@ -49,6 +53,24 @@ update_reliability_sample = _reliability_sample_store.update
 _holdout_store = create_store(DATA_DIR, "labels.holdout.json", {}, guard_wipe=True)
 read_holdout_labels = _holdout_store.read
 update_holdout_labels = _holdout_store.update
+
+
+async def clear_label(filename: str) -> None:
+    """Remove a clip's label, suggestion and provenance. Raises if a label may
+    remain. The reliability sample and its re-codes stay."""
+    def drop(entries):
+        return {k: v for k, v in entries.items() if k != filename}
+
+    for store in (_label_store, _holdout_store):
+        if filename in await store.read():
+            await store.update(drop)
+    for store in (_autolabel_store, _meta_store):
+        try:
+            if filename in await store.read():
+                await store.update(drop)
+        except (OSError, ValueError) as err:
+            log.warning("%s not cleared for %s: %s", store.path.name, filename, err)
+
 
 # Every store above, for tests that need to repoint them all at a temp dir.
 ALL_STORES = (

@@ -105,7 +105,8 @@ def _secret_equals(supplied: str, expected: str) -> bool:
     record_login_failure, letting a non-ASCII guess skip the rate limiter
     entirely. Comparing bytes has no such restriction and stays timing-safe.
     """
-    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+    # surrogatepass because JSON can carry a lone surrogate, such as "\ud800".
+    return hmac.compare_digest(supplied.encode("utf-8", "surrogatepass"), expected.encode("utf-8"))
 
 
 def is_agent_authed(request: Request) -> bool:
@@ -172,7 +173,9 @@ async def login(request: Request, response: Response):
     else:
         try:
             body = json.loads(raw)
-        except json.JSONDecodeError:
+        except ValueError:  # malformed JSON or invalid UTF-8
+            body = None
+        if not isinstance(body, dict):
             return JSONResponse(status_code=400, content={"error": "Invalid JSON body"})
     password = str(body.get("password") or "")
 

@@ -35,6 +35,9 @@ LABEL_PHRASE = {
 # two alerts.
 _last_sent_at: dict[str, float] = {}
 _last_sent_any: float = 0.0
+# Held from the gate until the send finishes, so a failed send can put the
+# cooldown back without touching another alert's.
+_send_lock = asyncio.Lock()
 
 
 def is_configured() -> bool:
@@ -47,7 +50,11 @@ async def alert_gate(label: str | None) -> dict:
     if label not in ALERT_LABELS:
         return {"allow": False, "reason": "label not an alert trigger"}
 
-    monitor_state = await read_monitor_state()
+    try:
+        monitor_state = await read_monitor_state()
+    except (OSError, ValueError):
+        # The owner may have turned email off.
+        return {"allow": False, "reason": "monitor settings unreadable"}
     if not monitor_state["emailAlerts"]:
         return {"allow": False, "reason": "alerts disabled from dashboard"}
 
@@ -86,7 +93,7 @@ def send_email(subject: str, text: str, clip_path=None) -> None:
         with open(clip_path, "rb") as f:
             msg.add_attachment(f.read(), maintype="video", subtype="webm", filename=clip_path.name)
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
         smtp.login(EMAIL_USER, EMAIL_PASS)
         smtp.send_message(msg)
 
@@ -107,6 +114,7 @@ class NotifyBody(BaseModel):
 @router.post("")
 @router.post("/")
 async def send_notify(body: NotifyBody):
+    global _last_sent_at, _last_sent_any
     if not is_configured():
         return {"sent": False, "reason": "email not configured, add .env"}
 
@@ -116,12 +124,15 @@ async def send_notify(body: NotifyBody):
             return JSONResponse(status_code=400, content={"sent": False, "error": "Invalid filename"})
         clip_path = RECORDINGS_DIR / body.filename
 
-    gate = await alert_gate(body.label)
-    if not gate["allow"]:
-        return {"sent": False, "reason": gate["reason"]}
+    async with _send_lock:
+        before = dict(_last_sent_at), _last_sent_any
+        gate = await alert_gate(body.label)
+        if not gate["allow"]:
+            return {"sent": False, "reason": gate["reason"]}
 
-    try:
-        await asyncio.to_thread(_send_email_sync, body.label, body.confidence, clip_path)
-        return {"sent": True, "label": body.label, "hasAttachment": bool(body.filename)}
-    except Exception as err:
-        return JSONResponse(status_code=500, content={"sent": False, "error": str(err)})
+        try:
+            await asyncio.to_thread(_send_email_sync, body.label, body.confidence, clip_path)
+            return {"sent": True, "label": body.label, "hasAttachment": bool(body.filename)}
+        except Exception as err:
+            _last_sent_at, _last_sent_any = before
+            return JSONResponse(status_code=500, content={"sent": False, "error": str(err)})

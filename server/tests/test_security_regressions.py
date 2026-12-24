@@ -80,6 +80,8 @@ def test_spa_traversal(client: TestClient) -> None:
     # The fallback must still work for real assets and unknown SPA routes.
     check("1.1 index still served", client.get("/").status_code == 200)
     check("1.1 unknown route falls back to index", client.get("/highlights").status_code == 200)
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        check(f"API schema is not public: {path}", client.get(path).text == client.get("/").text)
 
 
 def test_non_ascii_secrets(client: TestClient) -> None:
@@ -87,6 +89,12 @@ def test_non_ascii_secrets(client: TestClient) -> None:
     res = client.post("/api/auth/login", json={"password": "pässwörd"})
     # 429 would mean an earlier run tripped the limiter; still not a 500.
     check("1.2 non-ASCII password is 401 not 500", res.status_code in (401, 429), f"got {res.status_code}")
+
+    for body in (b"[]", b"null", b'{"password": "\xff"}', b"{"):
+        res = client.post("/api/auth/login", content=body)
+        check(f"login body {body!r} is 400", res.status_code == 400, f"got {res.status_code}")
+    res = client.post("/api/auth/login", content=b'{"password": "\\ud800"}')
+    check("a lone surrogate password is 401 not 500", res.status_code in (401, 429), f"got {res.status_code}")
 
     # Sent as raw bytes because httpx refuses to ascii-encode a str header
     # value; this is what is actually on the wire. Starlette decodes headers as
@@ -338,6 +346,29 @@ def test_stale_predictions(client: TestClient) -> None:
         saved = json.loads((Path(tmp) / "2027-01-15.json").read_text())["08"]
         check("time without a rabbit is no behavior",
               (saved["seconds"], saved["states"]["grooming"], saved["unseen"]) == (116, 55, 35), str(saved))
+
+    def row():
+        return {"seconds": 10, "motion": 20, "states": {"resting": 10}}
+
+    unsaved = {"2027-01-14": {"23": row()}, "2027-01-15": {"08": row()}}
+    with tempfile.TemporaryDirectory() as tmp, patch.object(predictions, "ACTIVITY", Path(tmp)), \
+            patch.object(predictions, "unsaved", unsaved), patch.object(predictions, "saved_at", 0.0):
+        first, second = Path(tmp) / "2027-01-14.json", Path(tmp) / "2027-01-15.json"
+        first.write_text("{broken")
+        create_store = predictions.create_store
+
+        def store_with_late_row(folder, name, default):
+            # Another request adds time while this save is awaited.
+            if name == first.name:
+                predictions.add_hour(predictions.unsaved.setdefault("2027-01-14", {}), "23", row())
+            return create_store(folder, name, default)
+
+        with patch.object(predictions, "create_store", store_with_late_row):
+            asyncio.run(predictions.log_activity("resting", 10, 2, None, 1_800_000_000))
+        first.unlink()
+        asyncio.run(predictions.log_activity("resting", 10, 2, None, 1_800_000_060))
+        seconds = [json.loads(path.read_text())[hour]["seconds"] for path, hour in ((first, "23"), (second, "08"))]
+        check("a failed save keeps its totals and counts none twice", seconds == [20, 30], str(seconds))
 
 
 def test_daily_activity(client: TestClient) -> None:

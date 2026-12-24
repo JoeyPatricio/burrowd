@@ -25,11 +25,12 @@ sample every 15 minutes in normal mode. The default is `0` (off). The first
 interval starts with the first frame. Clipping Mode suspends the timer.
 Periodic samples leave the motion and alert cooldown unchanged.
 
-Motion and periodic capture queue the segment being written and upload it
-once ffmpeg opens the next segment. Multiple triggers in one segment produce
-one queued clip. The server names periodic samples `recording-periodic-*.webm`
-and applies the same free-disk floor as motion clips. Update the server
-before enabling periodic sampling.
+Alerts, motion and periodic capture queue the segment being written and upload
+it once ffmpeg opens the next segment. Multiple triggers in one segment
+produce one queued clip, and an alert among them sends its email after the
+upload. The server names periodic samples `recording-periodic-*.webm` and
+applies the same free-disk floor as motion clips. Update the server before
+enabling periodic sampling.
 
 ## Build and test
 

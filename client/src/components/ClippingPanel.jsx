@@ -47,7 +47,7 @@ export default function ClippingPanel({ clippingOn, onToggle, disabled, onClipSa
     const poll = async () => {
       try {
         const [m, u] = await Promise.all([
-          fetch('/api/monitor').then(r => r.json()),
+          fetch('/api/monitor').then(r => (r.ok ? r.json() : null)),
           fetch('/api/recordings/usage').then(r => (r.ok ? r.json() : null)),
         ])
         // A poll issued before an edit can land after it. Applying it would
@@ -55,7 +55,7 @@ export default function ClippingPanel({ clippingOn, onToggle, disabled, onClipSa
         // keep running on whatever the poll said. Skip while an edit is
         // unsent or has only just been acknowledged.
         const busy = Date.now() < settleUntil.current || Object.keys(pendingSave.current).length > 0
-        if (!busy) setState(m)
+        if (m && !busy) setState(m)
         if (u) {
           setUsage(u)
           // Refresh the gallery when a clip actually lands on disk. The motion

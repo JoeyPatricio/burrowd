@@ -18,6 +18,7 @@ Usage (from server/, runtime venv):
 """
 import asyncio
 import io
+import json
 import math
 import shutil
 import statistics
@@ -27,11 +28,12 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import config
+from app.routers import import_clips, notify
 from app.routers import recordings as rec
 from tests.checks import check, finish, skip
 
@@ -248,6 +250,64 @@ async def test_config_survives_a_bad_env_value() -> None:
     check("3.2 the live value is usable arithmetic", isinstance(config.NOTIFY_COOLDOWN_MINUTES * 60, (int, float)))
 
 
+async def test_failed_alert_keeps_no_cooldown() -> None:
+    """A failed alert email must not suppress the next one."""
+    outcomes = [OSError("smtp down"), None]
+    sent: list[str] = []
+
+    def send(label, _confidence, _clip):
+        time.sleep(0.05)  # long enough for the other alerts to reach the gate
+        sent.append(label)
+        if outcomes and (err := outcomes.pop(0)):
+            raise err
+
+    with patch.multiple(notify, _send_email_sync=send, is_configured=lambda: True, _last_sent_at={},
+                        _last_sent_any=0.0, NOTIFY_COOLDOWN_MINUTES=10,
+                        read_monitor_state=AsyncMock(return_value={"emailAlerts": True})):
+        failed, ok, refused = await asyncio.gather(
+            *(notify.send_notify(notify.NotifyBody(label=label)) for label in ("feeding", "feeding", "grooming")))
+        check("the failed send is reported", failed.status_code == 500)
+        check("the next alert is sent", isinstance(ok, dict) and ok["sent"], str(ok))
+        check("a concurrent alert is held by the cooldown", refused["sent"] is False and len(sent) == 2, str(refused))
+        check("only the sent alert starts a cooldown", set(notify._last_sent_at) == {"feeding"})
+
+
+async def test_failed_import_leaves_no_recording() -> None:
+    """A conversion that fails or is cancelled must leave no partial recording."""
+    class FakeVideo:
+        content_type = "video/mp4"
+        filename = "clip.mp4"
+
+        def __init__(self):
+            self.read = AsyncMock(side_effect=[b"video", b""])
+
+    async def convert(_source, output):
+        output.write_bytes(b"partial")
+        if outcome:
+            raise outcome
+
+    tmp = Path(tempfile.mkdtemp(prefix="bunnyimport-"))
+    try:
+        with patch.multiple(import_clips, TMP_DIR=tmp / "tmp", RECORDINGS_DIR=tmp / "recordings",
+                            _convert_to_webm=convert):
+            outcome = RuntimeError("ffmpeg failed")
+            res = await import_clips.import_clips([FakeVideo()])
+            check("a failed conversion is reported", res.status_code == 500)
+            outcome = asyncio.CancelledError()
+            try:
+                await import_clips.import_clips([FakeVideo()])
+            except asyncio.CancelledError:
+                pass
+            left = [p.name for p in tmp.rglob("*") if p.is_file()]
+            check("no partial file is left", not left, str(left))
+            outcome = None
+            result = json.loads((await import_clips.import_clips([FakeVideo()])).body)["results"][0]
+            check("a good conversion lands in recordings",
+                  [p.name for p in tmp.rglob("*") if p.is_file()] == [result["filename"]], str(result))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 async def main_async() -> None:
     for fn in (
         test_listing_runs_off_the_loop_thread,
@@ -255,6 +315,8 @@ async def main_async() -> None:
         test_scan_recordings_shape,
         test_upload_and_grab_in_a_temp_dir,
         test_config_survives_a_bad_env_value,
+        test_failed_alert_keeps_no_cooldown,
+        test_failed_import_leaves_no_recording,
     ):
         print(f"\n{fn.__doc__.splitlines()[0]}")
         await fn()

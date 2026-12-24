@@ -56,7 +56,6 @@ std::vector<SegmentInfo> segments_by_mtime(const std::filesystem::path& dir);
 
 struct ClipOptions {
     std::filesystem::path seg_dir;
-    double segment_max_age_sec = 30;  // segment_secs * 2.5
     double clip_segment_secs = 8;
 };
 
@@ -67,25 +66,30 @@ class Clips {
 public:
     Clips(ClipOptions options, ServerClient& client);
 
-    void set_timing(double segment_max_age_sec, double clip_segment_secs);
-    void upload_and_alert(const Alert& alert, double now);
     void queue_clip(double motion_level, std::string source = "clipping");
+    // Uploads the segment being written untagged once it closes, then sends the
+    // label suggestion and email. Takes over a clip already queued for it.
+    void queue_alert(double motion_level, const Alert& alert);
     void drain_once(double now);
     void prune(double now, double cutoff_age_sec = 600);
-    void clear_queue();         // mode change or resume: pending + clipped sets
+    void clear_queue();         // mode change or resume: keeps pending alerts
     void reset_budget_block();  // mode change
     bool has_pending() const;
 
 private:
-    std::optional<std::string> upload_segment(std::optional<std::string> name,
-                                              const std::optional<std::string>& source, double now);
-
     struct Pending {
         std::string name;
-        std::string source;
+        std::optional<std::string> source;  // none for alerts
         double motion;
         std::size_t id;
+        std::optional<Alert> alert;
     };
+
+    void queue_segment(double motion_level, std::optional<std::string> source,
+                       std::optional<Alert> alert);
+    std::optional<std::string> upload_segment(const std::string& name,
+                                              const std::optional<std::string>& source);
+    void send_alert(const Alert& alert, const std::string& filename);
 
     ClipOptions options_;
     ServerClient& client_;

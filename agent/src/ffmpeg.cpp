@@ -122,10 +122,16 @@ struct Process {
     std::condition_variable_any slot_cv;
     std::optional<Frame> slot;
 
+    // The same handoff between the fd-3 reader and the live-view sender.
+    std::mutex jpeg_mu;
+    std::condition_variable_any jpeg_cv;
+    std::optional<std::string> jpeg_slot;
+
     std::jthread stdout_reader;
     std::jthread mjpeg_reader;
     std::jthread stderr_reader;
     std::jthread consumer;
+    std::jthread jpeg_sender;
 };
 
 // Fills buf from fd. Returns 0 at EOF and when stop is requested.
@@ -315,6 +321,7 @@ struct FfmpegCapture::Impl {
             p.mjpeg_reader = std::jthread([this, &p](std::stop_token st) { read_mjpeg(st, p); });
             p.stderr_reader = std::jthread([this, &p](std::stop_token st) { read_stderr(st, p); });
             p.consumer = std::jthread([this, &p](std::stop_token st) { process_frames(st, p); });
+            p.jpeg_sender = std::jthread([this, &p](std::stop_token st) { send_jpegs(st, p); });
             log(std::format("✓ Camera capture started ({}: {})", config.camera_format,
                             config.camera_input));
             return proc;
@@ -394,6 +401,8 @@ struct FfmpegCapture::Impl {
         }
     }
 
+    // Splits fd 3 into JPEGs and hands off only the newest. Like read_frames,
+    // it must never wait on the handler.
     void read_mjpeg(const std::stop_token& stop, Process& p) {
         std::string buf;
         std::size_t eoi_from = kSoi.size();
@@ -416,18 +425,36 @@ struct FfmpegCapture::Impl {
                 std::string jpeg = buf.substr(0, eoi + kEoi.size());
                 buf.erase(0, jpeg.size());
                 eoi_from = kSoi.size();
-                try {
-                    on_jpeg(std::move(jpeg));
-                } catch (const std::exception& err) {
-                    // A dead fd-3 reader stalls ffmpeg as surely as a dead
-                    // stdout reader, so keep reading.
-                    log(std::string("live frame handler error: ") + err.what());
+                {
+                    std::lock_guard lock(p.jpeg_mu);
+                    p.jpeg_slot = std::move(jpeg);
                 }
+                p.jpeg_cv.notify_one();
             }
             if (buf.size() > kMaxJpegBytes) {
                 log("ffmpeg: live-view JPEG over 2 MiB with no EOI, resyncing");
                 buf.clear();
                 eoi_from = kSoi.size();
+            }
+        }
+    }
+
+    void send_jpegs(const std::stop_token& stop, Process& p) {
+        for (;;) {
+            std::string jpeg;
+            {
+                std::unique_lock lock(p.jpeg_mu);
+                p.jpeg_cv.wait(lock, stop, [&] { return p.jpeg_slot.has_value(); });
+                // A JPEG still waiting at stop would hold up the join for
+                // another request to a slow server.
+                if (stop.stop_requested()) return;
+                jpeg = std::move(*p.jpeg_slot);
+                p.jpeg_slot.reset();
+            }
+            try {
+                on_jpeg(std::move(jpeg));
+            } catch (const std::exception& err) {
+                log(std::string("live frame handler error: ") + err.what());
             }
         }
     }
