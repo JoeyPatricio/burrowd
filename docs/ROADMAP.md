@@ -62,12 +62,12 @@ Feeding and lying are the best recognized states, and zone visits work without
 the behavior model.
 
 - [x] Log [hourly activity totals](pipeline.md#hourly-activity-log) that survive clip deletion.
-- [ ] Establish activity baselines by time of day once a week of totals exists.
+- [x] Compare each day's activity with [the same hours on earlier days](pipeline.md#daily-routine). It needs five days of corrected totals.
 - [x] Count [zone visits on holdout clips](pipeline.md#daily-heatmaps) with the clips hidden.
 - [ ] Establish zone visit baselines by time of day.
-- [ ] Skip comparisons when observation coverage is low.
-- [ ] Highlight changes with supporting clips.
-- [ ] Send a daily summary of feeding, activity, zone visits and time not observed.
+- [x] Skip activity comparisons when observation coverage is low.
+- [ ] Highlight changes with supporting clips. Clips from December 23 on are holdout and stay hidden, so this waits for the final evaluation.
+- [ ] Email a daily summary of feeding, activity, zone visits and time not observed.
 - [ ] Run a 24-hour water bowl load cell trial.
 - [ ] Match visits to weight changes and check for spills, refills and drift.
 

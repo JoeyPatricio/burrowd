@@ -246,6 +246,86 @@ function ZoneTrends({ day, names }) {
   )
 }
 
+const measures = { feeding: 'Feeding', moving: 'Moving', motion: 'Motion' }
+
+function DailyRoutine({ day }) {
+  const [open, setOpen] = useState(false)
+  const [data, setData] = useState(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setData(null)
+    setFailed(false)
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/predictions/activity?day=${day}`, { signal })
+        if (!res.ok) throw new Error('Could not load activity')
+        const body = await res.json()
+        if (!signal.aborted) setData(body)
+      } catch {
+        if (!signal.aborted) setFailed(true)
+      }
+    }
+    load()
+    return () => controller.abort()
+  }, [day, open])
+
+  const changes = Object.entries(data?.changes ?? {})
+  return (
+    <section className="heatmap-trends">
+      <button type="button" className="camera-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide' : 'Show'} daily routine
+      </button>
+      {open && (
+        <>
+          {failed ? <p role="alert">Could not load the daily routine. Refresh the heatmap to retry.</p> : !data ? (
+            <p role="status">Loading daily routine...</p>
+          ) : (
+            <>
+              <p role="status">
+                {!data.days[0].hours ? 'No usable hours on this day yet.'
+                  : !data.changes ? `Not enough days to compare yet. ${data.compared} of 5 are ready.`
+                  : !changes.length ? `No large change from the ${data.compared} earlier days compared.`
+                  : `${changes.map(([name, side]) => `${measures[name]} is ${side === 'low' ? 'under half' : 'over double'} the usual`).join('. ')}. Compared with ${data.compared} earlier days.`}
+              </p>
+              <table className="heatmap-zones">
+                <caption>Minutes per day, from the live model</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Day (UTC)</th><th scope="col">Hours used</th><th scope="col">Feeding</th>
+                    <th scope="col">Moving</th><th scope="col">Grooming</th><th scope="col">No rabbit</th>
+                    <th scope="col">Motion</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.days.map(row => (
+                    <tr key={row.day}>
+                      <th scope="row">{row.day.slice(5)}</th>
+                      <td>{row.hours} / 24</td>
+                      {row.hours ? ['feeding', 'moving', 'grooming', 'unseen'].map(name => (
+                        <td key={name}>{Math.round(row[name]).toLocaleString()}</td>
+                      )) : <td colSpan={4}>No data</td>}
+                      <td>{row.hours ? row.motion.toFixed(2) : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          <p className="heatmap-note">
+            Days are compared over the hours both have. Hours observed for under 45 minutes are left out.
+            No rabbit means the detector found none, which can hide a meal. The model makes mistakes and
+            grooming is not compared.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
 export default function Heatmap({ imageRef }) {
   const [day, setDay] = useState(utcToday)
   const [saving, setSaving] = useState(null)
@@ -591,6 +671,8 @@ export default function Heatmap({ imageRef }) {
             </tbody>
           </table>
         )}
+
+        {daily && <DailyRoutine day={day} />}
 
         {zones.length > 0 && <ZoneTrends day={day} names={Object.keys(daily.zones)} />}
 

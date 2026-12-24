@@ -19,7 +19,7 @@ import os
 import shutil
 import sys
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -297,6 +297,43 @@ def test_stale_predictions(client: TestClient) -> None:
               (saved["seconds"], saved["states"]["grooming"], saved["unseen"]) == (116, 55, 35), str(saved))
 
 
+def test_daily_activity(client: TestClient) -> None:
+    """A day is compared only with enough earlier days, over the hours both observed well."""
+    hdr = {"X-Agent-Token": AGENT_TOKEN}
+    url = "/api/predictions/activity?day=2027-01-15"
+    check("daily activity is private", client.get(url).status_code == 401)
+
+    def hour(feeding, seconds=3600, **extra):
+        return {"seconds": seconds, "motion": 360, "states": {"feeding": feeding}, "unseen": 600, **extra}
+
+    with tempfile.TemporaryDirectory() as tmp, patch.object(predictions, "ACTIVITY", Path(tmp)):
+        def save(days_ago, **hours):
+            day = date(2027, 1, 15) - timedelta(days=days_ago)
+            (Path(tmp) / f"{day}.json").write_text(json.dumps({h[1:]: row for h, row in hours.items()}))
+
+        def verdict():
+            body = client.get(url, headers=hdr).json()
+            return body["compared"], body["changes"]
+
+        # Hour 10 was barely observed, so today's missing meal there must not count.
+        save(0, h08=hour(600), h09=hour(600), h10=hour(0, seconds=600))
+        for days_ago in range(1, 5):
+            save(days_ago, h08=hour(900), h09=hour(900), h10=hour(3000))
+        old = hour(900)
+        del old["unseen"]
+        save(5, h08=old, h09=old)
+        check("four usable days give no verdict", verdict() == (4, None), str(verdict()))
+        save(6, h08=hour(900), h09=hour(900))
+        check("a third less feeding is no change", verdict() == (5, {}), str(verdict()))
+        for days_ago in (1, 2, 3, 4, 6):
+            save(days_ago, h08=hour(1500), h09=hour(1500))
+        check("under half the usual feeding", verdict() == (5, {"feeding": "low"}), str(verdict()))
+        today = client.get(url, headers=hdr).json()["days"][0]
+        check("totals leave out the short hour", today == {
+            "day": "2027-01-15", "hours": 2, "feeding": 20, "moving": 0, "motion": 0.1,
+            "grooming": 0, "unseen": 20}, str(today))
+
+
 def test_camera_outages(client: TestClient) -> None:
     """Camera outages survive a server restart and stay apart from empty footage."""
     hdr = {"X-Agent-Token": AGENT_TOKEN}
@@ -427,6 +464,7 @@ def main() -> None:
         test_camera_outages,
         test_stream_frame_limits,
         test_stale_predictions,
+        test_daily_activity,
         test_private_heatmaps,
     ):
         print(f"\n{fn.__doc__.splitlines()[0]}")

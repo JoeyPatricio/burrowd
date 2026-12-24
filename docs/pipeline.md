@@ -306,6 +306,21 @@ deleting recordings leaves them alone. They carry the model's mistakes, and
 hopping and grooming are the least reliable. A server restart loses up to a
 minute.
 
+### Daily routine
+
+On the private camera page, open **View heatmap** and choose **Show daily
+routine**. The table lists the selected UTC day and the seven before it.
+**Moving** adds hopping and running, since the model mostly confuses them with
+each other. Hours observed for under 45 minutes and hours without an `unseen`
+key are left out.
+
+Feeding, moving and motion are compared with each earlier day over the hours
+both have. A day needs at least half of the selected day's hours to count.
+With five or more such days, a value is reported when it is under half or over
+double the typical earlier day. Those limits are a starting guess, not
+calibrated on real days. Check **No rabbit** and the camera outages before reading low feeding
+as a missed meal. A day in progress is compared over its finished hours.
+
 ### Estimate zone visits offline
 
 Export `zones.json` from the editor to run the command below. Use
