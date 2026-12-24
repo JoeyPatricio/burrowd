@@ -3,9 +3,11 @@
 Open work comes first and finished items are at the end. Measurements and
 rollout notes are in the [detector and camera log](detector-log.md).
 
-## Resume here (2026-12-22)
+## Resume here (2026-12-23)
 
 - [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
+- [ ] Push and install the `unseen` fix on the Pi. Each day before it is lost to the activity baseline.
+- [ ] Label the 40 overnight clips in `notes/night-review/` to check how often predicted grooming is right.
 - [ ] Review the provisional [December 20 boxes](detector-log.md#dim-and-tray-on-december-20-utc), starting with frames 15 and 35.
 
 ### Current state
@@ -14,7 +16,8 @@ rollout notes are in the [detector and camera log](detector-log.md).
 - [Private preview](pipeline.md#optional-rabbit-boxes) runs YOLO11n at 512 px, up to 5 FPS.
 - The deployed `server/models/rabbit.onnx` matches `notes/detector/tray.onnx`. Both are git-ignored.
 - `HOLDOUT_CUTOFF` on the Pi is `2026-12-23`. Clips from that UTC date on are holdout and stay out of training and tuning.
-- The Pi runs the crop model from `notes/crop-candidate/`, [live since December 22](detector-log.md#crop-model-live-on-december-22). Hourly activity totals start at 00:58 UTC on December 23. It predicts six states, since `rearing` is label-only.
+- The Pi runs the crop model from `notes/crop-candidate/`, [live since December 22](detector-log.md#crop-model-live-on-december-22). It predicts six states, since `rearing` is label-only.
+- Hourly activity totals start at 00:58 UTC on December 23, but [count empty frames as behavior](detector-log.md#empty-frames-counted-as-behavior-december-23) until the fix is installed. Only hours with an `unseen` key can feed a baseline.
 - Tracking and behavior alerts are still off. `AGENT_INTEREST_THRESHOLD=101` in the Pi's env file also stops the model from saving clips or suggesting labels, which would bias the holdout.
 - On December 22 the Pi had 305 behavior labels, 40 out-of-view clips and one unlabeled clip. 29 of the behavior labels are on imported clips.
 - `notes/rabbit-collection/` holds 112 excerpts across three galleries, 29 of them labeled on the Pi. Training skips imported clips.

@@ -3,7 +3,7 @@ import time
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.config import DATA_DIR
 from app.lib.iso_time import to_iso_millis
@@ -32,6 +32,7 @@ class PredictionBody(BaseModel):
     label: str | None = None
     confidence: float | None = None
     motion: float | None = None  # mean level since the previous report
+    seen: float | None = Field(None, ge=0, le=1)  # share of those frames cropped around a rabbit
 
 
 def add_hour(day: dict, hour: str, row: dict) -> None:
@@ -40,14 +41,20 @@ def add_hour(day: dict, hour: str, row: dict) -> None:
     total["motion"] = round(total["motion"] + row["motion"], 1)
     for label, seconds in row["states"].items():
         total["states"][label] = round(total["states"].get(label, 0) + seconds, 1)
+    if "unseen" in row:
+        total["unseen"] = round(total.get("unseen", 0) + row["unseen"], 1)
 
 
-async def log_activity(label: str, seconds: float, motion: float, now: float) -> None:
+async def log_activity(label: str, seconds: float, motion: float, seen: float | None, now: float) -> None:
     """Add time in one state to its UTC hour. Divide motion by seconds for the hour's mean."""
     global unsaved, saved_at
     day, hour = to_iso_millis(now)[:13].split("T")
-    add_hour(unsaved.setdefault(day, {}), hour,
-             {"seconds": seconds, "motion": motion * seconds, "states": {label: seconds}})
+    row = {"seconds": seconds, "motion": motion * seconds, "states": {label: seconds}}
+    if seen is not None:
+        # The model names a state even for an empty room, so keep that time out of the states.
+        row["states"] = {label: seconds * seen} if seen else {}
+        row["unseen"] = seconds * (1 - seen)
+    add_hour(unsaved.setdefault(day, {}), hour, row)
     if now - saved_at < SAVE_SECONDS:
         return
     saved_at = now
@@ -78,7 +85,7 @@ async def post_prediction(body: PredictionBody):
     while len(events) > MAX_EVENTS:
         events.pop(0)
     if held and body.motion is not None:
-        await log_activity(*held, body.motion, now)
+        await log_activity(*held, body.motion, body.seen, now)
     return {"ok": True}
 
 

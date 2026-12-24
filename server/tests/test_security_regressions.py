@@ -289,6 +289,12 @@ def test_stale_predictions(client: TestClient) -> None:
         saved = json.loads((Path(tmp) / "2027-01-15.json").read_text())
         check("hourly totals skip the gap", saved == {
             "08": {"seconds": 55, "motion": 110, "states": {"resting": 26, "grooming": 29}}}, str(saved))
+        for seconds, seen in [(110, 0.25), (130, 0), (151, 1)]:
+            clock.time.return_value = 1_800_000_000 + seconds
+            client.post("/api/predictions", json={"label": "grooming", "motion": 2, "seen": seen}, headers=hdr)
+        saved = json.loads((Path(tmp) / "2027-01-15.json").read_text())["08"]
+        check("time without a rabbit is no behavior",
+              (saved["seconds"], saved["states"]["grooming"], saved["unseen"]) == (116, 55, 35), str(saved))
 
 
 def test_camera_outages(client: TestClient) -> None:

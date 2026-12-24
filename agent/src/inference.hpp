@@ -77,6 +77,8 @@ public:
     std::size_t window_fill() const override;
     void clear() override;
 
+    // Whether the last frame was cropped around a rabbit. nullopt without a detector.
+    std::optional<bool> rabbit_in_view() const;
     int num_classes() const;  // last dim of the head's output shape
     std::vector<float> embed(std::span<const float> pixel_values);  // [3,224,224] -> [1280]
     std::vector<float> classify(const std::vector<std::vector<float>>& window);  // -> logits

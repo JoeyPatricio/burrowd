@@ -172,6 +172,7 @@ struct OnnxPredictor::Impl {
     std::deque<std::vector<float>> buffer;
     std::optional<RabbitDetector> detector;
     RabbitCrop follow;
+    std::optional<bool> in_view;
     Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 
     Impl(const std::filesystem::path& backbone_path, const std::filesystem::path& head_path,
@@ -213,7 +214,9 @@ OnnxPredictor::~OnnxPredictor() = default;
 std::optional<std::vector<float>> OnnxPredictor::push_frame(std::span<const std::uint8_t> frame) {
     std::vector<std::uint8_t> cropped;
     if (impl_->detector) {
-        cropped = crop_scene(frame, impl_->follow.update(impl_->detector->detect(frame)));
+        const auto square = impl_->follow.update(impl_->detector->detect(frame));
+        impl_->in_view = square.has_value();
+        cropped = crop_scene(frame, square);
         frame = cropped;
     }
     impl_->buffer.push_back(embed(normalize(frame)));
@@ -229,6 +232,8 @@ void OnnxPredictor::clear() {
     impl_->buffer.clear();
     impl_->follow = RabbitCrop{};
 }
+
+std::optional<bool> OnnxPredictor::rabbit_in_view() const { return impl_->in_view; }
 
 int OnnxPredictor::num_classes() const { return impl_->num_classes; }
 

@@ -3,6 +3,23 @@
 Results and rollout notes behind the [roadmap](ROADMAP.md), newest first.
 Scripts and labels under `notes/detector/` are local and git-ignored.
 
+## Empty frames counted as behavior (December 23)
+
+The hourly activity log gave a state to every second, even with no rabbit in
+view. The crop falls back to the full frame then, and the model still picks one
+of its six states. A replay of the live model on the 192 periodic clips from
+December 19 and 20 UTC shows how often:
+
+| Clips | No detection in any frame | States given to those clips |
+| --- | ---: | --- |
+| 05:00 to 14:59 UTC | 0 of 80 | none |
+| Rest of the day | 46 of 112 | 23 hopping, 16 lying, 7 feeding |
+
+Both of those clips labeled out of view were called lying. The agent now reports
+the share of frames with a rabbit in view, and the log keeps the rest of the
+time in `unseen`. On a blank test feed all 72 logged seconds went there.
+Looping a clip with a rabbit in it gave none.
+
 ## Live-capable rabbit crop (December 22)
 
 Cropping around the rabbit raised macro-F1 on six states from 0.379 to 0.483

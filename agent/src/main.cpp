@@ -433,15 +433,20 @@ private:
 
         motion_sum_ += m.level;
         ++motion_frames_;
+        const auto in_view = predictor_ ? predictor_->rabbit_in_view() : std::nullopt;
+        seen_frames_ += in_view.value_or(false);
         // Repeat an unchanged label so the server can tell steady from stale.
         if (d.publish_prediction ||
             (!loop_->clipping() && d.warm && now - last_published_at_ >= 10)) {
             last_published_at_ = now;
-            const double motion = std::exchange(motion_sum_, 0) / std::exchange(motion_frames_, 0);
+            const double frames = std::exchange(motion_frames_, 0);
+            json report = {{"label", d.prediction.label.value_or("")},
+                           {"confidence", d.prediction.confidence},
+                           {"motion", std::exchange(motion_sum_, 0) / frames}};
+            const int seen = std::exchange(seen_frames_, 0);
+            if (in_view) report["seen"] = seen / frames;
             try {
-                client_.post_json("/api/predictions", {{"label", d.prediction.label.value_or("")},
-                                                       {"confidence", d.prediction.confidence},
-                                                       {"motion", motion}});
+                client_.post_json("/api/predictions", report);
             } catch (const std::exception&) {
             }
         }
@@ -469,6 +474,7 @@ private:
     double last_published_at_ = 0;  // guarded by decision_mu_
     double motion_sum_ = 0;         // since last_published_at_, guarded by decision_mu_
     int motion_frames_ = 0;         // guarded by decision_mu_
+    int seen_frames_ = 0;           // of motion_frames_, those with a rabbit in view
     std::mutex capture_mu_;
     std::unique_ptr<FfmpegCapture> capture_;
     bool shutting_down_ = false;  // guarded by capture_mu_
