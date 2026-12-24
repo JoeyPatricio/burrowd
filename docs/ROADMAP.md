@@ -63,11 +63,12 @@ the behavior model.
 - [x] Log [hourly activity totals](pipeline.md#hourly-activity-log) that survive clip deletion.
 - [x] Compare each day's activity with [the same hours on earlier days](pipeline.md#daily-routine). It needs five days of corrected totals.
 - [x] Count [zone visits on holdout clips](pipeline.md#daily-heatmaps) with the clips hidden.
-- [ ] Establish zone visit baselines by time of day.
+- [x] Compare zone visits with [the same hours on earlier days](pipeline.md#daily-summary-email).
 - [x] Skip activity comparisons when observation coverage is low.
 - [ ] Highlight changes with supporting clips. Clips from December 23 on are holdout and stay hidden, so this waits for the final evaluation.
 - [x] Build a [daily summary email](pipeline.md#daily-summary-email) of feeding, activity, zone visits and time not observed.
-- [ ] Install the daily summary timer on the Pi and check the first emails.
+- [x] Install the daily summary timer on the Pi.
+- [ ] Check the first daily summary emails.
 - [ ] Run a 24-hour water bowl load cell trial.
 - [ ] Match visits to weight changes and check for spills, refills and drift.
 

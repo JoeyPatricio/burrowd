@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from datetime import date, timedelta
+from statistics import median
 
 import numpy as np
 from PIL import Image
@@ -86,6 +87,16 @@ def camera_moved(cache, reference):
     return view is not None and view_moved(reference, view)
 
 
+def usable_samples(path, stat, stamp, reference):
+    """Cached detections, or None if the clip is unprocessed, unreadable or from a moved camera."""
+    cache = cache_path(path, stat, stamp)
+    try:
+        samples = json.loads(cache.read_text())
+    except FileNotFoundError:
+        return None
+    return None if samples is None or camera_moved(cache, reference) else samples
+
+
 def trends(day: date, zones, periodic: bool):
     stamp = model_stamp()
     reference = load_view(ZONE_VIEW)
@@ -101,12 +112,8 @@ def trends(day: date, zones, periodic: bool):
         if row is None or (periodic and not path.name.startswith("recording-periodic-")):
             continue
         row["total"] += 1
-        cache = cache_path(path, stat, stamp)
-        try:
-            samples = json.loads(cache.read_text())
-        except FileNotFoundError:
-            continue
-        if samples is None or camera_moved(cache, reference):
+        samples = usable_samples(path, stat, stamp, reference)
+        if samples is None:
             continue
         row["processed"] += 1
         row["sampled_seconds"] += len(samples) / FPS
@@ -116,6 +123,50 @@ def trends(day: date, zones, periodic: bool):
         row["sampled_seconds"] = round(row["sampled_seconds"], 1)
         row["zones"] = {name: round(seconds, 1) for name, seconds in row["zones"].items()}
     return [{"day": d.isoformat(), **row} for d, row in days.items()]
+
+
+def visit_routine(day: date, zones):
+    """The day's visits in scheduled clips, against the same hours on the seven days before it.
+
+    Motion clips are left out because they favor activity. An hour needs two of its four
+    scheduled clips. As in predictions.compare, a day must share half of today's hours, five
+    days are needed, and a change is under half or over double the usual.
+    """
+    stamp = model_stamp()
+    reference = load_view(ZONE_VIEW)
+    days = [{} for _ in range(8)]
+    total = used = 0
+    for captured, path, stat in recordings():
+        age = (day - captured.date()).days
+        if not 0 <= age < 8 or not path.name.startswith("recording-periodic-"):
+            continue
+        total += age == 0
+        samples = usable_samples(path, stat, stamp, reference)
+        if not samples:
+            continue
+        used += age == 0
+        hour = days[age].setdefault(captured.hour, {"clips": 0, "samples": 0, "visits": dict.fromkeys(zones, 0)})
+        hour["clips"] += 1
+        hour["samples"] += len(samples)
+        for name, summary in summarize(samples, zones).items():
+            hour["visits"][name] += len(summary["visits"])
+
+    visits = {name: sum(hour["visits"][name] for hour in days[0].values()) for name in zones}
+    today, *earlier = [{h: hour for h, hour in hours.items() if hour["clips"] >= 2} for hours in days]
+    shares = [(past, shared) for past in earlier
+              if (shared := today.keys() & past.keys()) and 2 * len(shared) >= len(today)]
+    result = {}
+    for name, count in visits.items():
+        usual = change = None
+        if len(shares) >= 5:
+            # Scale each earlier hour to today's footage and keep today's count for the hours it lacks.
+            usual = median(count + sum(past[h]["visits"][name] * today[h]["samples"] / past[h]["samples"]
+                                       - today[h]["visits"][name] for h in shared) for past, shared in shares)
+            # Smaller counts halve or double by chance.
+            if max(count, usual) >= 10:
+                change = "low" if 2 * count < usual else "high" if count > 2 * usual else None
+        result[name] = {"visits": count, "usual": usual, "change": change}
+    return {"total": total, "used": used, "compared": len(shares), "zones": result}
 
 
 def daily(day: date, zones):

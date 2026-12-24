@@ -324,9 +324,13 @@ as a missed meal. A day in progress is compared over its finished hours.
 ### Daily summary email
 
 `scripts.daily_summary` reports a finished UTC day using the same comparison,
-plus zone visits and time not observed. Visits come only from recorded clips,
-so they undercount the day. Holdout clips add to the counts, and the email
-never names or links a clip. Without `--send` it prints instead of emailing:
+plus zone visits and time not observed. Visits come only from scheduled clips,
+so they undercount the day. Each zone is compared with the same UTC hours on
+the seven days before, scaled to the footage each day has. It needs five
+usable days, and a zone with under 10 visits both today and usually gets no
+verdict, since such counts halve or double by chance. Holdout clips add to the
+counts, and the email never names or links a clip. Without `--send` it prints
+instead of emailing:
 
 ```bash
 .venv/bin/python -m scripts.daily_summary --day 2026-12-25

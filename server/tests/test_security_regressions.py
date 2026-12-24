@@ -234,6 +234,47 @@ def test_private_heatmaps(client: TestClient) -> None:
             check("Remove stale samples", not list(heatmaps.CACHE.iterdir()))
 
 
+def test_visit_routine(client: TestClient) -> None:
+    """Zone visits are compared over shared hours, scaled to the footage each day has."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        visit = [[0, [[0, 0, 0.3, 0.3]]], [1, [[0, 0, 0.3, 0.3]]]]
+
+        def save(days_ago, hour, clips, visits, kind="periodic-"):
+            for i in range(clips):
+                clip = root / f"recording-{kind}2027-01-{15 - days_ago:02}T{hour:02}-{i:02}-00-000Z.webm"
+                clip.touch()
+                # Three ticks apart leaves a gap in the samples, which ends a visit.
+                samples = [[tick + 3 * n, boxes] for n in range(visits) for tick, boxes in visit]
+                samples += [[1000 + 3 * n, []] for n in range(20 - len(samples))]
+                heatmaps.cache_path(clip, clip.stat(), heatmaps.model_stamp()).write_text(json.dumps(samples))
+
+        model = root / "rabbit.onnx"
+        model.touch()
+        with patch.multiple(heatmaps, CACHE=root, MODEL=model, RECORDINGS_DIR=root, ZONE_VIEW=root / "zones.view"):
+            def routine():
+                return heatmaps.visit_routine(date(2027, 1, 15), {"bowl": [0, 0, 0.5, 0.5]})
+
+            save(0, 8, clips=4, visits=1)
+            save(0, 9, clips=4, visits=1, kind="clip-")
+            for days_ago in range(1, 5):
+                save(days_ago, 8, clips=2, visits=5)
+            save(5, 8, clips=1, visits=5)
+            result = routine()
+            check("an hour with one scheduled clip doesn't count toward the five days",
+                  result == {"total": 4, "used": 4, "compared": 4,
+                             "zones": {"bowl": {"visits": 4, "usual": None, "change": None}}}, str(result))
+            save(6, 8, clips=2, visits=5)
+            bowl = routine()["zones"]["bowl"]
+            check("half the footage counts double",
+                  bowl == {"visits": 4, "usual": 20, "change": "low"}, str(bowl))
+            for days_ago in (1, 2, 3, 4, 6):
+                save(days_ago, 8, clips=2, visits=0)
+            bowl = routine()["zones"]["bowl"]
+            check("small counts are never called a change",
+                  bowl == {"visits": 4, "usual": 0, "change": None}, str(bowl))
+
+
 def test_stream_frame_limits(client: TestClient) -> None:
     """Bare request.body() with no cap and no type check."""
     if not AGENT_TOKEN:
@@ -335,20 +376,22 @@ def test_daily_activity(client: TestClient) -> None:
             "day": "2027-01-15", "hours": 2, "feeding": 20, "moving": 0, "motion": 0.1,
             "grooming": 0, "unseen": 20}, str(today))
 
-        visits = {"clips": [], "held": 3, "moved": 1, "total": 4, "zones": {"bowl_area": {"visits": 7}}}
-        with (patch.object(daily_summary.heatmaps, "daily", return_value=visits),
+        visits = {"total": 4, "used": 2, "compared": 5, "zones": {
+            "bowl_area": {"visits": 7, "usual": 18.2, "change": "low"}, "rug": {"visits": 1, "usual": 3, "change": None}}}
+        with (patch.object(daily_summary.heatmaps, "visit_routine", return_value=visits),
               patch.object(daily_summary.heatmaps, "zone_store", predictions.create_store(Path(tmp), "zones.json", {}))):
             subject, text = asyncio.run(daily_summary.summarize(date(2027, 1, 15)))
             learning = asyncio.run(daily_summary.summarize(date(2027, 1, 14)))
             empty = asyncio.run(daily_summary.summarize(date(2027, 2, 15)))
         check("summary email flags low feeding against the usual time",
-              subject == "burrowd: feeding lower than usual"
+              subject == "burrowd: feeding lower than usual, bowl area visits lower than usual"
               and "Feeding: 20 min, lower than usual (usually about 50 min)" in text
               and "Not observed: 21 h 50 min" in text
-              and "in 2 of 4 recorded clips:\n  bowl area: 7" in text, subject + text)
+              and "in 2 of 4 scheduled clips:\n  bowl area: 7 (lower than usual, usually about 18)\n"
+              "  rug: 1 (usually about 3)\n" in text, subject + text)
         check("summary email gives no verdict without enough usable days",
-              learning[0] == "burrowd: daily totals" and "4 of the 5 earlier days" in learning[1]
-              and "usual" not in learning[1] and empty[0] == "burrowd: no activity data"
+              learning[0] == "burrowd: bowl area visits lower than usual" and "4 of the 5 earlier days" in learning[1]
+              and "Feeding: 50 min\nMoving: 0 min\n" in learning[1] and empty[0] == "burrowd: no activity data"
               and "Feeding" not in empty[1], str((learning, empty)))
 
 
@@ -484,6 +527,7 @@ def main() -> None:
         test_stale_predictions,
         test_daily_activity,
         test_private_heatmaps,
+        test_visit_routine,
     ):
         print(f"\n{fn.__doc__.splitlines()[0]}")
         with (tempfile.TemporaryDirectory() as directory,

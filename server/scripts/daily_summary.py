@@ -33,10 +33,10 @@ def compose(day: date, routine: dict, observed_seconds: float, visits: dict) -> 
         headline = "no activity data"
         lines.append("No hour was observed for long enough to count. Check the camera and the Pi.")
     else:
-        if changes is None:
-            headline = "daily totals"
-        else:
-            headline = ", ".join(f"{name} {CHANGE[change]}" for name, change in changes.items()) or "a usual day"
+        flagged = {**(changes or {}), **{f"{name.replace('_', ' ')} visits": zone["change"]
+                                         for name, zone in visits["zones"].items() if zone["change"]}}
+        headline = (", ".join(f"{name} {CHANGE[change]}" for name, change in flagged.items())
+                    or ("daily totals" if changes is None else "a usual day"))
         lines += [
             f"Feeding: {duration(today['feeding'])}{compared('feeding')}",
             f"Moving: {duration(today['moving'])}{compared('moving')}",
@@ -47,10 +47,15 @@ def compose(day: date, routine: dict, observed_seconds: float, visits: dict) -> 
     lines.append(f"Not observed: {duration(max(0, 24 * 60 - observed_seconds / 60))}")
 
     if visits["zones"]:
-        # A clip from a moved camera is also in `clips` or `held`, but its visits aren't counted.
-        used = len(visits["clips"]) + visits["held"] - visits["moved"]
-        lines += ["", f"Zone visits in {used} of {visits['total']} recorded clips:"]
-        lines += [f"  {name.replace('_', ' ')}: {zone['visits']}" for name, zone in visits["zones"].items()]
+        lines += ["", f"Zone visits in {visits['used']} of {visits['total']} scheduled clips:"]
+        for name, zone in visits["zones"].items():
+            line = f"  {name.replace('_', ' ')}: {zone['visits']}"
+            if zone["usual"] is not None:
+                verdict = f"{CHANGE[zone['change']]}, " if zone["change"] else ""
+                line += f" ({verdict}usually about {zone['usual']:.0f})"
+            lines.append(line)
+        if visits["compared"] < 5:
+            lines.append(f"  Still learning the usual visits: {visits['compared']} of 5 earlier days.")
 
     lines.append("")
     if today["hours"] and changes is None:
@@ -64,7 +69,7 @@ def compose(day: date, routine: dict, observed_seconds: float, visits: dict) -> 
 async def summarize(day: date) -> tuple[str, str]:
     routine = await predictions.daily_routine(day)
     log = await create_store(predictions.ACTIVITY, f"{day}.json", {}).read()
-    visits = heatmaps.daily(day, await heatmaps.zone_store.read())
+    visits = heatmaps.visit_routine(day, await heatmaps.zone_store.read())
     return compose(day, routine, sum(row["seconds"] for row in log.values()), visits)
 
 
