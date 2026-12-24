@@ -13,6 +13,7 @@ a live server. Read-only apart from POSTs that touch in-memory state only:
 nothing under data/ is written. The one check that logs in successfully
 repoints auth.SESSIONS_FILE at a temp directory for its own duration.
 """
+import asyncio
 import io
 import json
 import os
@@ -40,6 +41,7 @@ from app.lib import camera_health, heatmaps
 from app.main import app
 from app.routers import predictions, stream
 from app.security import CSP, CSP_HTTPS
+from scripts import daily_summary
 from tests.checks import check, finish
 
 LAN_PEER = ("192.168.1.50", 50000)
@@ -332,6 +334,22 @@ def test_daily_activity(client: TestClient) -> None:
         check("totals leave out the short hour", today == {
             "day": "2027-01-15", "hours": 2, "feeding": 20, "moving": 0, "motion": 0.1,
             "grooming": 0, "unseen": 20}, str(today))
+
+        visits = {"clips": [], "held": 3, "moved": 1, "total": 4, "zones": {"bowl_area": {"visits": 7}}}
+        with (patch.object(daily_summary.heatmaps, "daily", return_value=visits),
+              patch.object(daily_summary.heatmaps, "zone_store", predictions.create_store(Path(tmp), "zones.json", {}))):
+            subject, text = asyncio.run(daily_summary.summarize(date(2027, 1, 15)))
+            learning = asyncio.run(daily_summary.summarize(date(2027, 1, 14)))
+            empty = asyncio.run(daily_summary.summarize(date(2027, 2, 15)))
+        check("summary email flags low feeding against the usual time",
+              subject == "burrowd: feeding lower than usual"
+              and "Feeding: 20 min, lower than usual (usually about 50 min)" in text
+              and "Not observed: 21 h 50 min" in text
+              and "in 2 of 4 recorded clips:\n  bowl area: 7" in text, subject + text)
+        check("summary email gives no verdict without enough usable days",
+              learning[0] == "burrowd: daily totals" and "4 of the 5 earlier days" in learning[1]
+              and "usual" not in learning[1] and empty[0] == "burrowd: no activity data"
+              and "Feeding" not in empty[1], str((learning, empty)))
 
 
 def test_camera_outages(client: TestClient) -> None:

@@ -1,0 +1,18 @@
+[Unit]
+Description=Email the burrowd daily summary
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=burrowd
+Group=burrowd
+WorkingDirectory=/opt/burrowd/server
+EnvironmentFile=/opt/burrowd/deploy/pi/burrowd.env
+ExecStart=/opt/burrowd/server/.venv/bin/python -m scripts.daily_summary --send
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=5min
+Nice=15
+NoNewPrivileges=true
+UMask=0077

@@ -321,6 +321,21 @@ double the typical earlier day. Those limits are a starting guess, not
 calibrated on real days. Check **No rabbit** and the camera outages before reading low feeding
 as a missed meal. A day in progress is compared over its finished hours.
 
+### Daily summary email
+
+`scripts.daily_summary` reports a finished UTC day using the same comparison,
+plus zone visits and time not observed. Visits come only from recorded clips,
+so they undercount the day. Holdout clips add to the counts, and the email
+never names or links a clip. Without `--send` it prints instead of emailing:
+
+```bash
+.venv/bin/python -m scripts.daily_summary --day 2026-12-25
+```
+
+The [Pi timer](../deploy/pi/README.md#7-start-the-server-and-agent) sends it at
+00:15 UTC and retries every 15 minutes if sending fails. It doesn't depend on
+the dashboard's email alerts switch, which only controls behavior alerts.
+
 ### Estimate zone visits offline
 
 Export `zones.json` from the editor to run the command below. Use

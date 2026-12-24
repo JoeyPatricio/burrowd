@@ -66,7 +66,8 @@ the behavior model.
 - [ ] Establish zone visit baselines by time of day.
 - [x] Skip activity comparisons when observation coverage is low.
 - [ ] Highlight changes with supporting clips. Clips from December 23 on are holdout and stay hidden, so this waits for the final evaluation.
-- [ ] Email a daily summary of feeding, activity, zone visits and time not observed.
+- [x] Build a [daily summary email](pipeline.md#daily-summary-email) of feeding, activity, zone visits and time not observed.
+- [ ] Install the daily summary timer on the Pi and check the first emails.
 - [ ] Run a 24-hour water bowl load cell trial.
 - [ ] Match visits to weight changes and check for spills, refills and drift.
 

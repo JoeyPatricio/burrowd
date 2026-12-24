@@ -186,6 +186,11 @@ The low-priority worker runs separately from capture with one CPU core
 of quota and 512 MiB of memory. It checks again 30 seconds after finishing.
 Check failures with `journalctl -u burrowd-heatmaps.service`.
 
+For the [daily summary email](../../docs/pipeline.md#daily-summary-email), set
+`EMAIL_USER`, `EMAIL_PASS` and `NOTIFY_TO` in `data/.env`. Send one with
+`sudo systemctl start burrowd-summary.service`, then run
+`sudo systemctl enable --now burrowd-summary.timer`.
+
 ## 8. Tunnel
 
 To reuse an existing tunnel, copy its `<tunnel-id>.json` to the Pi. To create

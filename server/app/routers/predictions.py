@@ -106,8 +106,8 @@ def measure(rows: list[dict]) -> dict:
             "motion": round(sum(row["motion"] for row in rows) / seconds, 3) if seconds else 0}
 
 
-def compare(today: dict, earlier: list[dict]) -> tuple[int, dict | None]:
-    """How many earlier days could be compared, and what is under half or over double the usual.
+def compare(today: dict, earlier: list[dict]) -> tuple[int, dict | None, dict | None]:
+    """How many earlier days could be compared, what is under half or over double the usual, and the usual minutes.
 
     Each day is compared over the hours it shares with today. Days sharing under half
     of today's hours are skipped, and with fewer than five left there is no verdict.
@@ -119,29 +119,37 @@ def compare(today: dict, earlier: list[dict]) -> tuple[int, dict | None]:
         if shared and 2 * len(shared) >= len(today):
             pairs.append((measure([today[h] for h in shared]), measure([day[h] for h in shared])))
     if len(pairs) < 5:
-        return len(pairs), None
+        return len(pairs), None, None
     changes = {}
     for name in ("feeding", "moving", "motion"):
         if median(2 * now[name] - then[name] for now, then in pairs) < 0:
             changes[name] = "low"
         elif median(now[name] - 2 * then[name] for now, then in pairs) > 0:
             changes[name] = "high"
-    return len(pairs), changes
+    # An earlier day takes today's minutes for the hours it lacks, so both cover the same hours.
+    whole = measure(list(today.values()))
+    usual = {name: round(median(then[name] + whole[name] - now[name] for now, then in pairs), 1)
+             for name in ("feeding", "moving")}
+    return len(pairs), changes, usual
 
 
-@router.get("/activity")
-async def get_activity(day: date):
-    """Private: the day's totals beside the seven days before it."""
+async def daily_routine(day: date) -> dict:
+    """The day's totals beside the seven days before it."""
     days = [day - timedelta(days=i) for i in range(min(8, day.toordinal()))]
     logs = [await create_store(ACTIVITY, f"{d}.json", {}).read() for d in days]
     hours = [usable_hours(log) for log in logs]
-    compared, changes = compare(hours[0], hours[1:])
+    compared, changes, usual = compare(hours[0], hours[1:])
     rows = [{"day": d.isoformat(), "hours": len(usable), **measure(list(usable.values())),
              "grooming": round(sum(row["states"].get("grooming", 0) for row in usable.values()) / 60, 1),
              "unseen": round(sum(row["unseen"] for row in usable.values()) / 60, 1)}
             for d, usable in zip(days, hours, strict=True)]
-    return JSONResponse({"days": rows, "compared": compared, "changes": changes},
-                        headers={"Cache-Control": "no-store"})
+    return {"days": rows, "compared": compared, "changes": changes, "usual": usual}
+
+
+@router.get("/activity")
+async def get_activity(day: date):
+    """Private: see daily_routine."""
+    return JSONResponse(await daily_routine(day), headers={"Cache-Control": "no-store"})
 
 
 @router.get("")

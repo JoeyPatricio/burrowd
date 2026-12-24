@@ -37,7 +37,7 @@ _last_sent_at: dict[str, float] = {}
 _last_sent_any: float = 0.0
 
 
-def _is_configured() -> bool:
+def is_configured() -> bool:
     return bool(EMAIL_USER and EMAIL_PASS and NOTIFY_TO)
 
 
@@ -72,7 +72,10 @@ def _send_email_sync(label: str, confidence: float | None, clip_path) -> None:
     conf_str = f" ({confidence}% confidence)" if confidence else ""
     subject = f"\U0001F407 burrowd alert: bunny is {phrase}"
     text = f"Your bunny is {phrase}{conf_str}!\n\nburrowd detected this at {time.strftime('%I:%M:%S %p')}."
+    send_email(subject, text, clip_path)
 
+
+def send_email(subject: str, text: str, clip_path=None) -> None:
     msg = EmailMessage()
     msg["From"] = f'"burrowd \U0001F407" <{EMAIL_USER}>'
     msg["To"] = NOTIFY_TO
@@ -92,7 +95,7 @@ def _send_email_sync(label: str, confidence: float | None, clip_path) -> None:
 async def notify_status():
     """Not in PUBLIC_GET_PATHS, so adminGuard already requires login for this
     (despite the low-sensitivity payload) — matches the real Node behavior."""
-    return {"configured": _is_configured(), "cooldownMinutes": NOTIFY_COOLDOWN_MINUTES}
+    return {"configured": is_configured(), "cooldownMinutes": NOTIFY_COOLDOWN_MINUTES}
 
 
 class NotifyBody(BaseModel):
@@ -104,7 +107,7 @@ class NotifyBody(BaseModel):
 @router.post("")
 @router.post("/")
 async def send_notify(body: NotifyBody):
-    if not _is_configured():
+    if not is_configured():
         return {"sent": False, "reason": "email not configured, add .env"}
 
     clip_path = None
