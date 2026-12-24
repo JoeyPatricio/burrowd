@@ -780,8 +780,14 @@ export default function LabelingStudio() {
             setNotice(`Label saved, but coder/uncertainty metadata for ${current.filename} did not.`);
           }
         }
-        // Advance to next clip automatically
-        setIndex((prev) => Math.min(prev + 1, filtered.length - 1));
+        // Advance to next clip automatically. When the label takes this clip out
+        // of the filtered list, the next clip moves into its place.
+        const leaves = !reliabilityMode && !["all", "uncertain", label].includes(filter);
+        setIndex((prev) =>
+          leaves
+            ? Math.max(0, Math.min(prev, filtered.length - 2))
+            : Math.min(prev + 1, filtered.length - 1),
+        );
       } catch (err) {
         console.error("Label save failed:", err);
         alert("Label save failed. Check your connection.");
@@ -789,7 +795,7 @@ export default function LabelingStudio() {
         setSaving(false);
       }
     },
-    [current, saving, filtered.length, reliabilityMode, coder],
+    [current, saving, filter, filtered.length, reliabilityMode, coder],
   );
 
   const removeLabel = useCallback(async () => {
