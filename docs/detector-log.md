@@ -79,6 +79,37 @@ repeats, using `tray.onnx`, the detector on the Pi.
   differed by less than 0.0001 px and the squares and pixels were identical.
   The agent uses it once a crop model is promoted.
 
+### Confusions and alert threshold
+
+These come from the cross-validation behind the live crop model, logistic
+regression on 263 clips. Counts are averages over five repeats.
+
+| True state | Clips | Recall | Feeding | Grooming | Hopping | Running | Lying | Sitting |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Feeding | 49 | 0.70 | 34.4 | 1.0 | 5.8 | 0.8 | 4.6 | 2.4 |
+| Grooming | 39 | 0.32 | 1.4 | 12.6 | 11.4 | 4.8 | 3.8 | 5.0 |
+| Hopping | 44 | 0.27 | 3.2 | 6.8 | 12.0 | 11.2 | 4.8 | 6.0 |
+| Running | 30 | 0.45 | 1.0 | 6.4 | 6.8 | 13.4 | 1.0 | 1.4 |
+| Lying | 60 | 0.72 | 3.0 | 3.8 | 3.2 | 0.6 | 43.4 | 6.0 |
+| Sitting | 41 | 0.48 | 4.8 | 5.0 | 1.8 | 1.6 | 8.2 | 19.6 |
+
+Grooming is called hopping almost as often as it is called grooming.
+
+`training.calibrate_gate` on the same predictions, counting feeding, grooming,
+hopping and running as active:
+
+| `AGENT_INTEREST_THRESHOLD` | Active clips caught | Resting clips flagged |
+| ---: | ---: | ---: |
+| 30 | 134/162 | 26/101 |
+| 40 | 123/162 | 18/101 |
+| 50 | 106/162 | 16/101 |
+| 60 (default) | 85/162 | 14/101 |
+| 70 | 57/162 | 7/101 |
+
+A threshold of 40 separates them best. These are single clips, so they don't
+cover the alert streak, the motion floor or false alerts per day. The Pi stays
+at 101, since anything lower would bias the holdout.
+
 ### Crop model live on December 22
 
 Installing the crop model stopped capture for about 2 s.

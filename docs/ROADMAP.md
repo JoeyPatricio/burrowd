@@ -54,7 +54,7 @@ movement features did not measurably help, so check the labels next.
 - [ ] Run the [blind 25% re-code](ethogram.md#reliability-protocol). If hopping, running and grooming change between passes, tighten their definitions before labeling more.
 - [ ] Label more grooming and locomotion clips from different days.
 - [ ] Implement active learning and track labeling time.
-- [ ] Report macro-F1, per-class recall and confusion matrices.
+- [x] Report macro-F1, [per-class recall and confusion matrices](detector-log.md#confusions-and-alert-threshold).
 
 ## 3. Learn the daily routine
 
@@ -78,7 +78,7 @@ grooming out of alerts until their recall improves.
 
 - [ ] Suppress inactivity alerts during monitoring gaps.
 - [ ] Compare activity alerts with six-state behavior alerts.
-- [ ] Calibrate thresholds on out-of-fold predictions.
+- [x] Calibrate the alert threshold on [out-of-fold predictions](detector-log.md#confusions-and-alert-threshold). 40 separates best, but the Pi stays at 101 during the holdout.
 - [ ] Recheck alert streaks, since a promoted model samples every 1 s instead of 1.5 s. The Pi's motion streak is now 4, which spans the same 3 s.
 - [x] Replace int8 with [fp32](detector-log.md#int8-against-fp32-on-the-pi), which costs 9 ms more per frame on the Pi.
 - [ ] Test recording continuity and model rollback with email disabled.
