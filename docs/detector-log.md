@@ -3,6 +3,30 @@
 Results and rollout notes behind the [roadmap](ROADMAP.md), newest first.
 Scripts and labels under `notes/detector/` are local and git-ignored.
 
+## Night predictions against blind labels (December 23)
+
+The live crop model matched 23 of 40 overnight clips. Joe labeled them without
+seeing predictions. They are a random sample of the 63 clips from 05:00 to 14:59
+UTC on December 19 and 20 that were unlabeled when the model was trained.
+
+| State | Clips | Found by the model | Right when predicted | 95% interval |
+| --- | ---: | ---: | ---: | ---: |
+| Sitting | 16 | 12 | 12 of 15 | 0.55 to 0.93 |
+| Lying | 11 | 7 | 7 of 14 | 0.27 to 0.73 |
+| Grooming | 7 | 4 | 4 of 10 | 0.17 to 0.69 |
+| Feeding | 3 | 0 | 0 of 1 | 0.00 to 0.79 |
+| Hopping | 3 | 0 | none predicted | |
+
+- The six wrong grooming predictions were two each of feeding, hopping and
+  lying. Grooming stays out of the daily comparisons.
+- The model missed all three night meals, calling two grooming and one sitting.
+  Three clips are too few for a rate, but night feeding totals may run low.
+- Intervals cover how often a prediction is right. They treat clips as
+  independent, though some are minutes apart.
+
+Run `.venv-train/bin/python ../notes/night-review/score.py` from `server/` to
+rescore.
+
 ## Empty frames counted as behavior (December 23)
 
 The hourly activity log gave a state to every second, even with no rabbit in

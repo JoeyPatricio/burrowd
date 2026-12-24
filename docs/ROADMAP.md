@@ -6,7 +6,6 @@ rollout notes are in the [detector and camera log](detector-log.md).
 ## Resume here (2026-12-23)
 
 - [ ] Compare night footage with and without the housing at a fixed camera angle and lighting level.
-- [ ] Label the 40 overnight clips in `notes/night-review/` to check how often predicted grooming is right.
 - [ ] Review the provisional [December 20 boxes](detector-log.md#dim-and-tray-on-december-20-utc), starting with frames 15 and 35.
 
 ### Current state
@@ -51,7 +50,7 @@ Hopping and grooming recall are near 0.3. Higher resolution, DINOv2 and
 movement features did not measurably help, so check the labels next.
 
 - [ ] Run the [blind 25% re-code](ethogram.md#reliability-protocol). If hopping, running and grooming change between passes, tighten their definitions before labeling more.
-- [ ] Label more grooming and locomotion clips from different days.
+- [ ] Label more grooming, locomotion and night feeding clips from different days. At night the model [missed all three meals and was right on 4 of 10 grooming predictions](detector-log.md#night-predictions-against-blind-labels-december-23).
 - [ ] Implement active learning and track labeling time.
 - [x] Report macro-F1, [per-class recall and confusion matrices](detector-log.md#confusions-and-alert-threshold).
 
